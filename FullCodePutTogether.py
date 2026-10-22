@@ -64,7 +64,7 @@ def identify_transitions_using_hmm(features, clusters, hmm_model):
     if isinstance(features, pd.DataFrame):
         features = features.values
     
-    return classified_moves
+    raise NotImplementedError('HMM transition classifier is a research stub')
 
 # Constants
 MIN_SAMPLES_FOR_DBSCAN = 50
@@ -85,36 +85,41 @@ def main():
     fig, ax = plt.subplots(figsize=(8, 6))
 
     cap = cv2.VideoCapture(0)  # Use appropriate camera index if not the default camera
+    if not cap.isOpened():
+        raise RuntimeError('Unable to open camera 0')
 
-    while cap.isOpened():
-        ret, frame = cap.read()
-        if not ret:
-            break
+    try:
+        while cap.isOpened():
+            ret, frame = cap.read()
+            if not ret:
+                break
 
-        frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        results = pose.process(frame_rgb)
+            frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            results = pose.process(frame_rgb)
 
-        if results.pose_landmarks:
-            landmarks = results.pose_landmarks.landmark
+            if results.pose_landmarks:
+                landmarks = results.pose_landmarks.landmark
 
-            rel_coords_features = calculate_relative_3d_coordinates(mp_pose,results, frame, x_quantization=1.0,
-                                                           y_quantization=1.0, z_quantization=1.0)
+                rel_coords_features = calculate_relative_3d_coordinates(mp_pose,results, frame, x_quantization=1.0,
+                                                               y_quantization=1.0, z_quantization=1.0)
 
-            df_coords_features = update_dataframe(df_coords_features, rel_coords_features)
+                df_coords_features = update_dataframe(df_coords_features, rel_coords_features)
 
-            angles_features = calculate_pose_angles(frame, landmarks,mp_pose)
-            df_angles_features = update_dataframe(df_angles_features, angles_features)
+                angles_features = calculate_pose_angles(frame, landmarks,mp_pose)
+                df_angles_features = update_dataframe(df_angles_features, angles_features)
 
-            visualize_skeleton_and_landmarks(frame, results, mp_pose,mp_drawing)
+                visualize_skeleton_and_landmarks(frame, results, mp_pose,mp_drawing)
 
-            process_dbscan_and_visualize(ax,frame, df_coords_features)
+                process_dbscan_and_visualize(ax,frame, df_coords_features)
 
-        cv2.imshow('Landmark Skeleton', frame)
+            cv2.imshow('Landmark Skeleton', frame)
 
-        if cv2.waitKey(1) & 0xFF == ord('q'):
-            break
+            if cv2.waitKey(1) & 0xFF == ord('q'):
+                break
 
-    release_resources(cap)
+    finally:
+        release_resources(cap)
+
 
 def update_dataframe(existing_df, new_data):
     return pd.DataFrame.from_dict([new_data], orient='columns') if existing_df.empty else pd.concat(
@@ -137,7 +142,7 @@ def process_dbscan_and_visualize(ax, frame, df_coords_features):
         cv2.putText(frame, f"Action: {clusters[-1]}", (50, 50),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.4, (0, 255, 0), 1, cv2.LINE_AA)
 
-        command(action=clusters[-1])
+        # No game key injection in an unarmed research demonstration.
         visualize_dbscan_clusters(ax, df_split_coords_features.values, clusters,pca,scaler)
 
 def release_resources(cap):
