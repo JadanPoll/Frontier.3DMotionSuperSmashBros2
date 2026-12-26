@@ -189,7 +189,12 @@
         <div id="spectrumBars" class="spectrum"></div>
 
         <div class="row between" style="font-size:12px;">
-          <span class="muted">Input RMS: <strong id="micRms" class="mono">0.00</strong></span>
+          <div class="row" style="gap:10px;">
+            <span class="muted">RMS: <strong id="micRms" class="mono">0.00</strong></span>
+            <span class="muted">Flux: <strong id="micFlux" class="mono">0.00</strong></span>
+            <span class="muted">Crest: <strong id="micCrest" class="mono">0.0dB</strong></span>
+            <span class="muted">&ge;2kHz: <strong id="micHigh" class="mono">0%</strong></span>
+          </div>
           <label class="muted row" style="gap:6px;">Onset Gate <input id="onsetSlider" type="range" min="5" max="60" value="22" /><span id="onsetVal" class="mono">0.22</span></label>
         </div>
 
@@ -518,11 +523,14 @@
         return;
       }
       try {
-        await micEngine.start(({ rawBands, normBands, rms, ts }) => {
+        await micEngine.start(({ rawBands, normBands, rms, flux, crestDb, highRatio, isTransientOnset, ts }) => {
           latestNormBands = normBands;
           $("micRms").textContent = rms.toFixed(2);
+          $("micFlux").textContent = flux.toFixed(3);
+          $("micCrest").textContent = `${crestDb.toFixed(1)}dB`;
+          $("micHigh").textContent = `${Math.round(highRatio * 100)}%`;
           rawBands.forEach((v, i) => { specBars[i].style.height = `${Math.max(4, Math.min(60, Math.round(v * 64)))}px`; });
-          if (rms >= micEngine.onsetThreshold) {
+          if (isTransientOnset) {
             for (const cue of profile.voice_cues) {
               const score = cosineSim(normBands, cue.signature);
               if (score >= cue.threshold) {
@@ -530,7 +538,7 @@
                 if (ts - last >= 450) {
                   micEngine.lastTriggerMs.set(cue.cue_id, ts);
                   const evs = specCoord.onVoiceCue(cue.cue_id, ts);
-                  evs.forEach((e) => logVoice(`${cue.label} (${Math.round(score*100)}%) — ${e.detail}`, e.kind));
+                  evs.forEach((e) => logVoice(`${cue.label} (${Math.round(score*100)}% | flux ${flux.toFixed(2)} | crest ${crestDb.toFixed(1)}dB) — ${e.detail}`, e.kind));
                   renderVoiceLinks();
                 }
               }

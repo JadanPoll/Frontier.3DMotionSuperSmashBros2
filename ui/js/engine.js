@@ -249,6 +249,58 @@ export function poolLogBands(fftBins, numBands = 16) {
   return out;
 }
 
+/**
+ * Half-wave rectified positive spectral flux (attack/transient novelty).
+ * Inspired by Aural_REA C-LISTEN-02: ignores steady fan hum / music drones
+ * while spiking sharply on real vocal kiai attacks ("AI!", "HAI!").
+ */
+export function computeSpectralFlux(prevBands, currBands) {
+  if (!prevBands || prevBands.length !== currBands.length) return 0;
+  let flux = 0;
+  for (let i = 0; i < currBands.length; i++) {
+    const diff = currBands[i] - prevBands[i];
+    if (diff > 0) flux += diff;
+  }
+  return flux / currBands.length;
+}
+
+/**
+ * Peak-to-RMS crest factor in dB from float time-domain samples.
+ * Higher values indicate crisp vocal/percussive transients vs steady drones.
+ */
+export function computeCrestDb(samples) {
+  if (!samples || !samples.length) return 0;
+  let peak = 0;
+  let sq = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const v = Math.abs(samples[i]);
+    if (v > peak) peak = v;
+    sq += v * v;
+  }
+  const rms = Math.sqrt(sq / samples.length);
+  if (rms < 1e-6 || peak < 1e-6) return 0;
+  return 20 * Math.log10(peak / rms);
+}
+
+/**
+ * Fraction of total FFT power at or above `cutoffHz` (default 2 kHz).
+ * Rejects low-frequency desk thumps & muffled speaker bleed.
+ */
+export function highBandRatio(fftBins, sampleRate, fftSize, cutoffHz = 2000) {
+  const n = fftBins.length;
+  if (!n || !sampleRate || !fftSize) return 0;
+  const binHz = sampleRate / fftSize;
+  const cutoffBin = Math.floor(cutoffHz / binHz);
+  let total = 0;
+  let high = 0;
+  for (let i = 1; i < n; i++) {
+    const p = (fftBins[i] / 255.0) ** 2;
+    total += p;
+    if (i >= cutoffBin) high += p;
+  }
+  return total < 1e-8 ? 0 : high / total;
+}
+
 /** Live Web Audio API mic cue detector (pre-registered kiai sounds). */
 export class VoiceCueEngine {
   constructor(numBands = 16) {
@@ -257,8 +309,13 @@ export class VoiceCueEngine {
     this.analyser = null;
     this.stream = null;
     this.fftData = null;
+    this.timeData = null;
+    this.prevBands = null;
     this.running = false;
     this.onsetThreshold = 0.22;
+    this.fluxThreshold = 0.04;
+    this.minCrestDb = 4.0;
+    this.minHighRatio = 0.04;
     this.lastTriggerMs = new Map();
     this.rafId = null;
   }
@@ -283,15 +340,38 @@ export class VoiceCueEngine {
     this.analyser.smoothingTimeConstant = 0.0; // Zero lag!
     src.connect(this.analyser);
     this.fftData = new Uint8Array(this.analyser.frequencyBinCount);
+    this.timeData = new Float32Array(this.analyser.fftSize);
+    this.prevBands = null;
     this.running = true;
 
     const tick = () => {
       if (!this.running) return;
       this.analyser.getByteFrequencyData(this.fftData);
+      this.analyser.getFloatTimeDomainData(this.timeData);
       const rawBands = poolLogBands(this.fftData, this.numBands);
       const rms = Math.sqrt(rawBands.reduce((s, v) => s + v * v, 0) / rawBands.length);
+      const flux = computeSpectralFlux(this.prevBands, rawBands);
+      const crestDb = computeCrestDb(this.timeData);
+      const highRatio = highBandRatio(this.fftData, this.ctx.sampleRate, this.analyser.fftSize, 2000);
+      this.prevBands = rawBands;
+      const isTransientOnset =
+        rms >= this.onsetThreshold &&
+        flux >= this.fluxThreshold &&
+        crestDb >= this.minCrestDb &&
+        highRatio >= this.minHighRatio;
       const normBands = normalizeEnvelope(rawBands);
-      if (onFrame) onFrame({ rawBands, normBands, rms, ts: performance.now() });
+      if (onFrame) {
+        onFrame({
+          rawBands,
+          normBands,
+          rms,
+          flux,
+          crestDb,
+          highRatio,
+          isTransientOnset,
+          ts: performance.now(),
+        });
+      }
       this.rafId = requestAnimationFrame(tick);
     };
     tick();
