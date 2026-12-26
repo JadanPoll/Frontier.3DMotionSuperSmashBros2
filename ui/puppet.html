@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Finger Puppet Tracker</title>
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --card: #121926;
+      --line: #232f46;
+      --fg: #f1f5f9;
+      --muted: #8b9bb4;
+      --accent: #38bdf8;
+      --accent-ink: #082f49;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --bad: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, sans-serif; background: var(--bg); color: var(--fg); }
+    .app { max-width: 920px; margin: 0 auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+    .bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+    .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 32px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--fg); font-size: 12px; font-weight: 600; cursor: pointer; text-decoration: none; }
+    .btn.icon { width: 32px; padding: 0; font-size: 14px; }
+    .btn.live { background: var(--ok); color: #052e16; border-color: var(--ok); }
+    .btn.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+    .hidden { display: none !important; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+    .muted { color: var(--muted); font-size: 12px; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+    canvas { display: block; width: 100%; height: auto; border-radius: 10px; background: #070a12; border: 1px solid var(--line); touch-action: none; cursor: crosshair; }
+
+    /* Dot calibration chips */
+    .chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font-size: 12px; font-weight: 600; cursor: pointer; }
+    .chip.pick { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+    .swatch { width: 11px; height: 11px; border-radius: 50%; }
+
+    /* Output button indicators */
+    .out-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .key { display: inline-flex; align-items: center; justify-content: center; min-width: 34px; height: 30px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--line); background: var(--bg); color: var(--muted); font-family: ui-monospace, monospace; font-size: 12px; font-weight: 700; transition: transform 0.06s, background 0.06s; }
+    .key.active { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); transform: scale(1.1); }
+    .key.smash { background: var(--warn); color: #1c1917; border-color: var(--warn); transform: scale(1.14); }
+
+    /* Drawer */
+    .drawer { position: fixed; top: 0; right: 0; width: 280px; max-width: 92vw; height: 100vh; background: var(--card); border-left: 1px solid var(--line); padding: 16px; overflow-y: auto; z-index: 40; display: flex; flex-direction: column; gap: 14px; box-shadow: -8px 0 28px rgba(0,0,0,0.45); }
+    .drawer label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="bar">
+      <div class="row">
+        <a href="index.html" class="btn icon" title="Back to Studio">←</a>
+        <strong style="font-size:15px;">Puppet</strong>
+        <span class="mono muted">zero ML · <strong id="trackMs" style="color:var(--ok)">0.00ms</strong></span>
+      </div>
+      <div class="row">
+        <button id="camBtn" class="btn icon" title="Toggle live webcam">📷</button>
+        <button id="gearBtn" class="btn icon" title="Tracker tuning">⚙</button>
+      </div>
+    </header>
+
+    <main class="card">
+      <!-- Tap a chip, then click that colored dot on the live video -->
+      <div class="row" style="justify-content:space-between;">
+        <div id="chips" class="row"></div>
+        <span id="status" class="mono muted">Drag dots to pinch</span>
+      </div>
+
+      <canvas id="view" width="640" height="480"></canvas>
+
+      <!-- Live Smash Output -->
+      <div class="out-row">
+        <div class="row" style="gap:6px;">
+          <span id="kLeft" class="key">←</span>
+          <span id="kRight" class="key">→</span>
+          <span id="kA" class="key" title="Thumb + Index">A</span>
+          <span id="kB" class="key" title="Thumb + Middle">B</span>
+          <span id="kL" class="key" title="Thumb + Ring">L</span>
+          <span id="kSmash" class="key" title="Fast flick">⚡</span>
+        </div>
+        <span class="mono muted">160×120 · <strong id="foundCount">4/4</strong> dots</span>
+      </div>
+    </main>
+  </div>
+
+  <!-- Hidden processing canvas (160x120) & webcam video -->
+  <video id="video" playsinline muted class="hidden"></video>
+  <canvas id="proc" width="160" height="120" class="hidden"></canvas>
+
+  <!-- Gear Drawer -->
+  <aside id="drawer" class="drawer hidden">
+    <div class="row" style="justify-content:space-between;">
+      <strong>Tracker</strong>
+      <button id="closeDrawerBtn" class="btn icon">✕</button>
+    </div>
+    <label>Hue Tolerance <span id="hueVal" class="mono">22°</span>
+      <input id="hueTol" type="range" min="6" max="45" value="22" />
+    </label>
+    <label>Min Saturation <span id="satVal" class="mono">0.42</span>
+      <input id="minSat" type="range" min="15" max="85" value="42" />
+    </label>
+    <label>Pinch Radius <span id="pinchVal" class="mono">42px</span>
+      <input id="pinchDist" type="range" min="18" max="90" value="42" />
+    </label>
+    <label>Flick Speed <span id="flickVal" class="mono">18px/f</span>
+      <input id="flickSpd" type="range" min="6" max="50" value="18" />
+    </label>
+    <label style="flex-direction:row; justify-content:space-between; align-items:center;">
+      <span>ROI Fast Box</span>
+      <input id="useRoi" type="checkbox" checked />
+    </label>
+  </aside>
+
+  <script>
+    const PROC_W = 160, PROC_H = 120;
+    const $ = (id) => document.getElementById(id);
+    const view = $("view"), vctx = view.getContext("2d");
+    const proc = $("proc"), pctx = proc.getContext("2d", { willReadFrequently: true });
+    const video = $("video");
+
+    // 4 colored fingertip markers (Thumb, Index, Middle, Ring)
+    const DOTS = [
+      { id: "thumb", label: "Thumb", bind: "Base", hex: "#22d3ee", h: 188, s: 0.85, v: 0.9, x: 250, y: 260, px: 250, py: 260, found: true },
+      { id: "index", label: "Index", bind: "A", hex: "#4ade80", h: 142, s: 0.80, v: 0.9, x: 340, y: 205, px: 340, py: 205, found: true },
+      { id: "middle", label: "Mid", bind: "B", hex: "#e879f9", h: 292, s: 0.78, v: 0.9, x: 390, y: 265, px: 390, py: 265, found: true },
+      { id: "ring", label: "Ring", bind: "L", hex: "#facc15", h: 48, s: 0.85, v: 0.9, x: 355, y: 335, px: 355, py: 335, found: true },
+    ];
+
+    let camActive = false, stream = null, rafId = null;
+    let pickTarget = null, dragDot = null, smashTimer = 0;
+
+    function rgbToHsv(r, g, b) {
+      r /= 255; g /= 255; b /= 255;
+      const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+      let h = 0;
+      if (d !== 0) {
+        if (max === r) h = ((g - b) / d) % 6;
+        else if (max === g) h = (b - r) / d + 2;
+        else h = (r - g) / d + 4;
+        h *= 60;
+        if (h < 0) h += 360;
+      }
+      return [h, max === 0 ? 0 : d / max, max];
+    }
+
+    function hueDist(a, b) {
+      const d = Math.abs(a - b) % 360;
+      return d > 180 ? 360 - d : d;
+    }
+
+    function renderChips() {
+      $("chips").innerHTML = DOTS.map((d) => `
+        <button class="chip ${pickTarget === d.id ? "pick" : ""}" data-id="${d.id}" title="Click, then click your ${d.label} dot on video">
+          <span class="swatch" style="background:${d.hex}"></span>
+          <span>${d.label}</span>
+          <span class="mono muted">${d.bind}</span>
+        </button>
+      `).join("");
+      document.querySelectorAll(".chip").forEach((c) => c.onclick = () => {
+        pickTarget = pickTarget === c.dataset.id ? null : c.dataset.id;
+        $("status").textContent = pickTarget ? `Click ${pickTarget} dot on canvas` : (camActive ? "Live tracking" : "Drag dots to pinch");
+        renderChips();
+      });
+    }
+
+    /** Single-pass 160×120 weighted centroid tracker with optional ROI box. */
+    function trackBlobs(imgData) {
+      const data = imgData.data;
+      const hueTol = Number($("hueTol").value);
+      const minSat = Number($("minSat").value) / 100;
+      const useRoi = $("useRoi").checked;
+      const scaleX = view.width / PROC_W, scaleY = view.height / PROC_H;
+      let foundTotal = 0;
+
+      for (const dot of DOTS) {
+        let sx = 0, sy = 0, sw = 0;
+        let x0 = 0, x1 = PROC_W, y0 = 0, y1 = PROC_H;
+        if (useRoi && dot.found) {
+          const cx = dot.x / scaleX, cy = dot.y / scaleY, r = 28;
+          x0 = Math.max(0, Math.floor(cx - r));
+          x1 = Math.min(PROC_W, Math.ceil(cx + r));
+          y0 = Math.max(0, Math.floor(cy - r));
+          y1 = Math.min(PROC_H, Math.ceil(cy + r));
+        }
+
+        for (let y = y0; y < y1; y++) {
+          const rowOff = y * PROC_W * 4;
+          for (let x = x0; x < x1; x++) {
+            const idx = rowOff + x * 4;
+            const [h, s, v] = rgbToHsv(data[idx], data[idx + 1], data[idx + 2]);
+            if (s < minSat || v < 0.22) continue;
+            const hd = hueDist(h, dot.h);
+            if (hd <= hueTol) {
+              const w = (1 - hd / hueTol) * s;
+              sx += x * w; sy += y * w; sw += w;
+            }
+          }
+        }
+
+        dot.px = dot.x; dot.py = dot.y;
+        if (sw > 1.2) {
+          dot.x = (sx / sw) * scaleX;
+          dot.y = (sy / sw) * scaleY;
+          dot.found = true;
+          foundTotal++;
+        } else {
+          dot.found = false;
+        }
+      }
+      return foundTotal;
+    }
+
+    function evaluateInputs() {
+      const pinch = Number($("pinchDist").value);
+      const flick = Number($("flickSpd").value);
+      const [th, ix, md, rg] = DOTS;
+      const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+      const pinchA = th.found && ix.found && dist(th, ix) < pinch;
+      const pinchB = th.found && md.found && dist(th, md) < pinch;
+      const pinchL = th.found && rg.found && dist(th, rg) < pinch;
+      const dx = ix.x - th.x;
+      const goLeft = th.found && ix.found && dx < -130;
+      const goRight = th.found && ix.found && dx > 130;
+
+      const speed = Math.hypot(ix.x - ix.px, ix.y - ix.py);
+      if (ix.found && speed > flick) smashTimer = 10;
+      if (smashTimer > 0) smashTimer--;
+
+      $("kA").classList.toggle("active", pinchA);
+      $("kB").classList.toggle("active", pinchB);
+      $("kL").classList.toggle("active", pinchL);
+      $("kLeft").classList.toggle("active", goLeft);
+      $("kRight").classList.toggle("active", goRight);
+      $("kSmash").classList.toggle("smash", smashTimer > 0);
+    }
+
+    function drawOverlay() {
+      const [th, ix, md, rg] = DOTS;
+      const pinch = Number($("pinchDist").value);
+      // Connecting lines from thumb to fingers
+      [ix, md, rg].forEach((f) => {
+        if (!th.found || !f.found) return;
+        const hit = Math.hypot(th.x - f.x, th.y - f.y) < pinch;
+        vctx.beginPath();
+        vctx.moveTo(th.x, th.y); vctx.lineTo(f.x, f.y);
+        vctx.strokeStyle = hit ? "#ffffff" : f.hex;
+        vctx.globalAlpha = hit ? 0.95 : 0.35;
+        vctx.lineWidth = hit ? 4 : 2;
+        vctx.stroke();
+        vctx.globalAlpha = 1;
+      });
+      // Centroid dots
+      for (const d of DOTS) {
+        if (!d.found) continue;
+        vctx.beginPath(); vctx.arc(d.x, d.y, 16, 0, Math.PI * 2);
+        vctx.fillStyle = d.hex + "44"; vctx.fill();
+        vctx.strokeStyle = d.hex; vctx.lineWidth = 2.5; vctx.stroke();
+        vctx.font = "700 11px ui-monospace,monospace";
+        vctx.textAlign = "center"; vctx.fillStyle = "#fff";
+        vctx.fillText(d.bind === "Base" ? "T" : d.bind, d.x, d.y + 4);
+      }
+    }
+
+    function tick() {
+      const t0 = performance.now();
+      let found = 4;
+      if (camActive && video.readyState >= 2) {
+        // Mirror draw onto 160x120 processing canvas
+        pctx.save();
+        pctx.scale(-1, 1);
+        pctx.drawImage(video, -PROC_W, 0, PROC_W, PROC_H);
+        pctx.restore();
+        const img = pctx.getImageData(0, 0, PROC_W, PROC_H);
+        found = trackBlobs(img);
+        // Mirror draw onto display canvas
+        vctx.save();
+        vctx.scale(-1, 1);
+        vctx.drawImage(video, -view.width, 0, view.width, view.height);
+        vctx.restore();
+      } else {
+        vctx.fillStyle = "#070a12";
+        vctx.fillRect(0, 0, view.width, view.height);
+        for (const d of DOTS) { d.px = d.x; d.py = d.y; }
+        // Keep last sim drag velocity via subtle decay
+        if (dragDot && lastDrag) { dragDot.px = lastDrag.x; dragDot.py = lastDrag.y; lastDrag = { x: dragDot.x, y: dragDot.y }; }
+      }
+      evaluateInputs();
+      drawOverlay();
+      const ms = performance.now() - t0;
+      $("trackMs").textContent = `${ms.toFixed(2)}ms`;
+      $("foundCount").textContent = `${found}/4`;
+      rafId = requestAnimationFrame(tick);
+    }
+
+    let lastDrag = null;
+    function canvasPos(e) {
+      const r = view.getBoundingClientRect();
+      return { x: (e.clientX - r.left) * (view.width / r.width), y: (e.clientY - r.top) * (view.height / r.height) };
+    }
+
+    view.addEventListener("pointerdown", (e) => {
+      const pos = canvasPos(e);
+      if (pickTarget && camActive) {
+        const px = Math.floor(pos.x * PROC_W / view.width), py = Math.floor(pos.y * PROC_H / view.height);
+        const d = pctx.getImageData(px, py, 1, 1).data;
+        const [h, s, v] = rgbToHsv(d[0], d[1], d[2]);
+        const target = DOTS.find((x) => x.id === pickTarget);
+        target.h = h; target.s = s; target.v = v;
+        target.hex = `rgb(${d[0]},${d[1]},${d[2]})`;
+        target.x = pos.x; target.y = pos.y; target.found = true;
+        pickTarget = null;
+        $("status").textContent = `Locked ${target.label} (${Math.round(h)}°)`;
+        renderChips();
+        return;
+      }
+      if (!camActive) {
+        dragDot = DOTS.find((d) => Math.hypot(d.x - pos.x, d.y - pos.y) < 28) || null;
+        lastDrag = dragDot ? { x: dragDot.x, y: dragDot.y } : null;
+      }
+    });
+    view.addEventListener("pointermove", (e) => {
+      if (!dragDot) return;
+      const pos = canvasPos(e);
+      dragDot.x = Math.max(16, Math.min(view.width - 16, pos.x));
+      dragDot.y = Math.max(16, Math.min(view.height - 16, pos.y));
+    });
+    window.addEventListener("pointerup", () => { dragDot = null; lastDrag = null; });
+
+    $("camBtn").onclick = async () => {
+      if (camActive) {
+        camActive = false;
+        if (stream) stream.getTracks().forEach((t) => t.stop());
+        video.srcObject = null;
+        $("camBtn").classList.remove("live");
+        $("status").textContent = "Drag dots to pinch";
+        return;
+      }
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 120 } },
+          audio: false,
+        });
+        video.srcObject = stream;
+        await video.play();
+        camActive = true;
+        $("camBtn").classList.add("live");
+        $("status").textContent = "Tap a chip, then click dot on video";
+      } catch (err) {
+        $("status").textContent = err.message;
+      }
+    };
+
+    $("gearBtn").onclick = () => $("drawer").classList.toggle("hidden");
+    $("closeDrawerBtn").onclick = () => $("drawer").classList.add("hidden");
+    $("hueTol").oninput = (e) => $("hueVal").textContent = `${e.target.value}°`;
+    $("minSat").oninput = (e) => $("satVal").textContent = (Number(e.target.value) / 100).toFixed(2);
+    $("pinchDist").oninput = (e) => $("pinchVal").textContent = `${e.target.value}px`;
+    $("flickSpd").oninput = (e) => $("flickVal").textContent = `${e.target.value}px/f`;
+
+    renderChips();
+    tick();
+  </script>
+</body>
+</html>
