@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Frontier 3D Motion Smash — Browser Dojo & Latency Lab</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    :root {
+      --background: #0b0f19;
+      --card: #131a29;
+      --border: #243047;
+      --foreground: #f1f5f9;
+      --muted-foreground: #94a3b8;
+      --primary: #38bdf8;
+      --primary-foreground: #082f49;
+      --secondary: #1e293b;
+      --secondary-foreground: #e2e8f0;
+      --success: #22c55e;
+      --warning: #f59e0b;
+      --error: #ef4444;
+      --code-foreground: #38bdf8;
+    }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    canvas { display: block; width: 100%; height: auto; border-radius: 0.75rem; }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased min-h-screen">
+  <div class="max-w-6xl mx-auto px-4 py-5 space-y-5">
+
+    <!-- Header -->
+    <header class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-[var(--border)]">
+      <div>
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)]">100% BROWSER</span>
+          <span class="text-xs font-mono text-[var(--muted-foreground)]">JS math (~0.04ms) • zero backend • optional WASM/WebGL only for MediaPipe</span>
+        </div>
+        <h1 class="text-xl font-bold tracking-tight mt-1">Motion Smash Dojo &amp; End-to-End Latency Lab</h1>
+        <p class="text-xs text-[var(--muted-foreground)]">Play a lightweight Smash-style duel with simulated poses &amp; transitions, and inspect why <strong>physical human displacement</strong> dominates latency before code even sees a frame.</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="toggleModeBtn" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--card)] border border-[var(--border)] hover:border-[var(--primary)] cursor-pointer">Bot: Human (220ms)</button>
+        <button id="resetMatchBtn" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">Reset Match</button>
+      </div>
+    </header>
+
+    <!-- Main grid: Game Arena + Controls -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <div class="lg:col-span-8 bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 px-1 text-xs">
+          <div class="flex items-center gap-3">
+            <span class="font-semibold">YOU: <span id="pPct" class="font-mono text-[var(--primary)] tabular-nums">0%</span></span>
+            <span class="text-[var(--muted-foreground)]">vs</span>
+            <span class="font-semibold">CPU: <span id="cPct" class="font-mono text-[var(--error)] tabular-nums">0%</span></span>
+          </div>
+          <div id="lastResultBadge" class="font-mono text-[var(--muted-foreground)]">Strike a move below (or press keys 1–6)</div>
+        </div>
+
+        <canvas id="arenaCanvas" width="760" height="310" class="border border-[var(--border)] bg-[var(--background)]"></canvas>
+
+        <!-- Action / Pose pads showing physical displacement baked in -->
+        <div id="moveButtons" class="grid grid-cols-2 sm:grid-cols-3 gap-2"></div>
+      </div>
+
+      <!-- Live Waterfall Breakdown -->
+      <div class="lg:col-span-4 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-4">
+        <div>
+          <h2 class="text-sm font-semibold">Last Move Latency Waterfall</h2>
+          <p class="text-xs text-[var(--muted-foreground)]">Intent → Physical motion → Camera → MediaPipe → Our JS Matcher → Game frame.</p>
+        </div>
+
+        <div class="space-y-2.5 text-xs">
+          <div>
+            <div class="flex justify-between mb-1">
+              <span class="text-[var(--muted-foreground)]">1. Brain + Muscle (pre-motion)</span>
+              <span id="wNeuro" class="font-mono tabular-nums">-- ms</span>
+            </div>
+            <div class="h-2.5 rounded-full bg-[var(--background)] overflow-hidden"><div id="bNeuro" class="h-full rounded-full" style="width:0%; background:#a855f7;"></div></div>
+          </div>
+          <div>
+            <div class="flex justify-between mb-1">
+              <span class="text-[var(--muted-foreground)]">2. Physical Displacement (travel!)</span>
+              <span id="wDisp" class="font-mono tabular-nums font-bold text-[var(--warning)]">-- ms</span>
+            </div>
+            <div class="h-2.5 rounded-full bg-[var(--background)] overflow-hidden"><div id="bDisp" class="h-full rounded-full" style="width:0%; background:#f59e0b;"></div></div>
+          </div>
+          <div>
+            <div class="flex justify-between mb-1">
+              <span class="text-[var(--muted-foreground)]">3. Camera + USB Frame</span>
+              <span id="wCam" class="font-mono tabular-nums">-- ms</span>
+            </div>
+            <div class="h-2.5 rounded-full bg-[var(--background)] overflow-hidden"><div id="bCam" class="h-full rounded-full" style="width:0%; background:#38bdf8;"></div></div>
+          </div>
+          <div>
+            <div class="flex justify-between mb-1">
+              <span class="text-[var(--muted-foreground)]">4. MediaPipe Pose (WASM/WebGL)</span>
+              <span id="wMP" class="font-mono tabular-nums">-- ms</span>
+            </div>
+            <div class="h-2.5 rounded-full bg-[var(--background)] overflow-hidden"><div id="bMP" class="h-full rounded-full" style="width:0%; background:#ef4444;"></div></div>
+          </div>
+          <div>
+            <div class="flex justify-between mb-1">
+              <span class="text-[var(--muted-foreground)]">5. Our JS Pose &amp; Transition Math</span>
+              <span id="wMatch" class="font-mono tabular-nums text-[var(--success)]">-- ms</span>
+            </div>
+            <div class="h-2.5 rounded-full bg-[var(--background)] overflow-hidden"><div id="bMatch" class="h-full rounded-full" style="width:0%; background:#22c55e;"></div></div>
+          </div>
+          <div>
+            <div class="flex justify-between mb-1">
+              <span class="text-[var(--muted-foreground)]">6. Game Loop / Display (60Hz)</span>
+              <span id="wDispFrame" class="font-mono tabular-nums">-- ms</span>
+            </div>
+            <div class="h-2.5 rounded-full bg-[var(--background)] overflow-hidden"><div id="bDispFrame" class="h-full rounded-full" style="width:0%; background:#64748b;"></div></div>
+          </div>
+        </div>
+
+        <div class="pt-3 border-t border-[var(--border)] flex items-baseline justify-between">
+          <div>
+            <div class="text-xs text-[var(--muted-foreground)]">Total Intent → Hit Frame</div>
+            <div id="wVerdict" class="text-xs font-semibold mt-0.5">—</div>
+          </div>
+          <div id="wTotal" class="text-2xl font-bold font-mono tabular-nums">-- ms</div>
+        </div>
+
+        <!-- Hardware & Trigger Sim Controls -->
+        <div class="bg-[var(--background)] border border-[var(--border)] rounded-lg p-3 space-y-2 text-xs">
+          <div class="font-semibold">Hardware &amp; Trigger Settings</div>
+          <div class="grid grid-cols-2 gap-2">
+            <label class="space-y-1">
+              <span class="text-[var(--muted-foreground)]">Camera FPS</span>
+              <select id="camFps" class="w-full px-2 py-1 rounded bg-[var(--card)] border border-[var(--border)]">
+                <option value="30">30 FPS (~33ms)</option>
+                <option value="60" selected>60 FPS (~17ms)</option>
+                <option value="120">120 FPS (~8ms)</option>
+              </select>
+            </label>
+            <label class="space-y-1">
+              <span class="text-[var(--muted-foreground)]">MediaPipe Model</span>
+              <select id="mpModel" class="w-full px-2 py-1 rounded bg-[var(--card)] border border-[var(--border)]">
+                <option value="18" selected>Lite (~18ms GPU)</option>
+                <option value="32">Full (~32ms GPU)</option>
+                <option value="55">Heavy (~55ms GPU)</option>
+              </select>
+            </label>
+          </div>
+          <label class="flex items-center gap-2 pt-1 cursor-pointer">
+            <input id="earlyFlick" type="checkbox" class="accent-[var(--primary)]" />
+            <span class="text-[var(--muted-foreground)]">Velocity flick trigger (fire at ~45% travel!)</span>
+          </label>
+        </div>
+
+        <div class="text-xs text-[var(--muted-foreground)]">
+          <strong>Why JS beats WASM here:</strong> Our pose normalizer &amp; matcher runs on 13 joints in <span class="font-mono text-[var(--code-foreground)]">~0.04 ms</span>. WASM marshaling overhead buys almost nothing — keep WebGL/WASM strictly inside MediaPipe Pose!
+        </div>
+      </div>
+    </section>
+
+    <!-- Full Latency & Complexity Table -->
+    <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-sm font-semibold">Estimated Latency &amp; Complexity Table (Intended Action → In-Game Input)</h2>
+          <p class="text-xs text-[var(--muted-foreground)]">Notice how <strong>physical displacement</strong> dominates every full-range motion — even with a 0.04 ms matcher.</p>
+        </div>
+        <span id="tableMeta" class="text-xs font-mono text-[var(--muted-foreground)]">60 FPS • Lite • Full Pose</span>
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-xs border-collapse min-w-[680px]">
+          <thead>
+            <tr class="border-b border-[var(--border)] text-[var(--muted-foreground)]">
+              <th class="py-2 pr-3 font-semibold">Action / Move</th>
+              <th class="py-2 pr-3 font-semibold">Displacement</th>
+              <th class="py-2 pr-3 font-semibold">Pre-Algo Human Time</th>
+              <th class="py-2 pr-3 font-semibold">Cam + MP</th>
+              <th class="py-2 pr-3 font-semibold">Our Matcher</th>
+              <th class="py-2 pr-3 font-semibold">Total Est.</th>
+              <th class="py-2 pr-3 font-semibold">Complexity</th>
+              <th class="py-2 font-semibold">Opponent Counterplay</th>
+            </tr>
+          </thead>
+          <tbody id="latencyTableBody" class="divide-y divide-[var(--border)]"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Browser-Only Stack Note -->
+    <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+      <div>
+        <div class="font-semibold text-[var(--primary)] mb-1">Why Browser-First Wins</div>
+        <p class="text-[var(--muted-foreground)]">Zero Python/OpenCV installs. One URL gives you webcam access, MediaPipe Pose WASM/WebGL, the Mii-like locker, and playable mini-games on any laptop or phone.</p>
+      </div>
+      <div>
+        <div class="font-semibold text-[var(--warning)] mb-1">The Physics Ceiling</div>
+        <p class="text-[var(--muted-foreground)]">Thumb on a GameCube button = ~0.3 cm travel (~15 ms). Full punch = ~45–60 cm (~200 ms). The best motion controller uses <strong>short-displacement poses &amp; velocity flicks</strong>.</p>
+      </div>
+      <div>
+        <div class="font-semibold text-[var(--success)] mb-1">When to Use WASM</div>
+        <p class="text-[var(--muted-foreground)]">Skip custom WASM for pose matching (JS is already 200x faster than 16.6 ms frame time). Reserve WASM/WebGL for MediaPipe Pose itself or a heavy 3D game engine.</p>
+      </div>
+    </section>
+
+  </div>
+
+  <script>
+    const MOVES = [
+      { id: "ctrl_ref", key: "—", name: "GameCube Controller (ref)", type: "baseline", dispCm: 0.3, neuroMs: 45, travelMs: 12, dmg: 0, kb: 0, color: "#94a3b8", note: "Unfair physical baseline", complexity: "O(1)" },
+      { id: "micro_guard", key: "1", name: "Micro Shield (wrists up)", type: "pose", dispCm: 10, neuroMs: 55, travelMs: 65, dmg: 0, kb: 0, shield: true, color: "#38bdf8", note: "Instant defensive block", complexity: "O(K · B)" },
+      { id: "micro_jab", key: "2", name: "Flick Jab (short punch)", type: "pose", dispCm: 18, neuroMs: 55, travelMs: 95, dmg: 8, kb: 4, color: "#22c55e", note: "Beats slow human bots!", complexity: "O(K · B)" },
+      { id: "fsmash_tr", key: "3", name: "Guard → Jab (F-Smash)", type: "transition", dispCm: 28, neuroMs: 60, travelMs: 145, dmg: 18, kb: 10, color: "#f97316", note: "Transition combo bonus", complexity: "O(K·B + W)" },
+      { id: "uppercut_tr", key: "4", name: "Crouch → Uppercut (Up+B)", type: "transition", dispCm: 48, neuroMs: 65, travelMs: 225, dmg: 22, kb: 14, color: "#ef4444", note: "High reward, dodgeable", complexity: "O(K·B + W)" },
+      { id: "roundhouse", key: "5", name: "Full Roundhouse Kick", type: "pose", dispCm: 72, neuroMs: 70, travelMs: 360, dmg: 30, kb: 20, color: "#eab308", note: "Opponent dodges easily!", complexity: "O(K · B)" },
+      { id: "dash_dance", key: "6", name: "Lean Left → Right (Dash)", type: "transition", dispCm: 24, neuroMs: 55, travelMs: 120, dmg: 0, kb: 0, dash: true, color: "#14b8a6", note: "Low-cost spacing tool", complexity: "O(K·B + W)" },
+    ];
+
+    const BOT_MODES = [
+      { label: "Bot: Human (220ms)", reactMs: 220 },
+      { label: "Bot: Pro (165ms)", reactMs: 165 },
+      { label: "Bot: Frame-Perfect (95ms)", reactMs: 95 },
+    ];
+    let botIdx = 0;
+
+    // Game state
+    const canvas = document.getElementById("arenaCanvas");
+    const ctx = canvas.getContext("2d");
+    const state = {
+      player: { x: 260, y: 230, vx: 0, pct: 0, shield: 0, pose: "idle", poseTimer: 0, color: "#38bdf8" },
+      cpu: { x: 480, y: 230, vx: 0, pct: 0, shield: 0, dodge: 0, hit: 0, color: "#ef4444" },
+      pending: null,
+      sparks: [],
+      banner: "",
+      bannerColor: "#94a3b8",
+      bannerTimer: 0,
+    };
+
+    function getThemeColors() {
+      const s = getComputedStyle(document.documentElement);
+      return {
+        bg: s.getPropertyValue("--background").trim() || "#0b0f19",
+        fg: s.getPropertyValue("--foreground").trim() || "#f1f5f9",
+        muted: s.getPropertyValue("--muted-foreground").trim() || "#94a3b8",
+        border: s.getPropertyValue("--border").trim() || "#243047",
+        primary: s.getPropertyValue("--primary").trim() || "#38bdf8",
+        success: s.getPropertyValue("--success").trim() || "#22c55e",
+        warning: s.getPropertyValue("--warning").trim() || "#f59e0b",
+        error: s.getPropertyValue("--error").trim() || "#ef4444",
+      };
+    }
+
+    function calcLatency(move) {
+      const fps = Number(document.getElementById("camFps").value);
+      const mpMs = Number(document.getElementById("mpModel").value);
+      const early = document.getElementById("earlyFlick").checked;
+      const isRef = move.type === "baseline";
+      const camMs = isRef ? 0 : Math.round(1000 / fps);
+      const modelMs = isRef ? 0 : mpMs;
+      const matchMs = isRef ? 0.01 : 0.04;
+      const travelMs = (early && !isRef && !move.shield) ? Math.round(move.travelMs * 0.45) : move.travelMs;
+      const displayMs = 8; // avg half of 60Hz frame
+      const total = move.neuroMs + travelMs + camMs + modelMs + matchMs + displayMs;
+      return { neuroMs: move.neuroMs, travelMs, camMs, modelMs, matchMs, displayMs, total };
+    }
+
+    function updateWaterfall(move, lat) {
+      const maxScale = Math.max(550, lat.total + 40);
+      const setBar = (idW, idB, val, fmt = null) => {
+        document.getElementById(idW).textContent = fmt ?? `${val.toFixed(val < 1 ? 2 : 0)} ms`;
+        document.getElementById(idB).style.width = `${Math.min(100, (val / maxScale) * 100)}%`;
+      };
+      setBar("wNeuro", "bNeuro", lat.neuroMs);
+      setBar("wDisp", "bDisp", lat.travelMs);
+      setBar("wCam", "bCam", lat.camMs);
+      setBar("wMP", "bMP", lat.modelMs);
+      setBar("wMatch", "bMatch", lat.matchMs, `${lat.matchMs.toFixed(2)} ms`);
+      setBar("wDispFrame", "bDispFrame", lat.displayMs);
+      document.getElementById("wTotal").textContent = `${Math.round(lat.total)} ms`;
+
+      const botReact = BOT_MODES[botIdx].reactMs;
+      const verdict = document.getElementById("wVerdict");
+      if (move.type === "baseline") {
+        verdict.textContent = "Baseline controller — near-zero travel";
+        verdict.style.color = "var(--muted-foreground)";
+      } else if (lat.total < botReact) {
+        verdict.textContent = `FAST ENOUGH vs ${botReact}ms bot! (${Math.round(botReact - lat.total)}ms spare)`;
+        verdict.style.color = "var(--success)";
+      } else {
+        verdict.textContent = `TELEGRAPHED! ${Math.round(lat.total - botReact)}ms slower than bot`;
+        verdict.style.color = "var(--error)";
+      }
+    }
+
+    function renderTable() {
+      const fps = document.getElementById("camFps").value;
+      const mpLabel = document.getElementById("mpModel").selectedOptions[0].text.split(" ")[0];
+      const early = document.getElementById("earlyFlick").checked;
+      document.getElementById("tableMeta").textContent = `${fps} FPS • ${mpLabel} • ${early ? "Velocity Flick (45%)" : "Full Pose"}`;
+      const botReact = BOT_MODES[botIdx].reactMs;
+      const body = document.getElementById("latencyTableBody");
+      body.innerHTML = MOVES.map(m => {
+        const l = calcLatency(m);
+        const preAlgo = l.neuroMs + l.travelMs;
+        const canBeat = m.type === "baseline" || l.total < botReact;
+        const badgeColor = m.type === "baseline" ? "var(--muted-foreground)" : canBeat ? "var(--success)" : "var(--error)";
+        const status = m.type === "baseline" ? "Reference" : canBeat ? "Lands clean" : "Dodged / Blocked";
+        return `
+          <tr>
+            <td class="py-2 pr-3 font-semibold"><span class="inline-block w-2 h-2 rounded-full mr-1.5" style="background:${m.color}"></span>${m.name}</td>
+            <td class="py-2 pr-3 font-mono tabular-nums">${m.dispCm} cm</td>
+            <td class="py-2 pr-3 font-mono tabular-nums"><strong>${preAlgo} ms</strong> <span class="text-[var(--muted-foreground)]">(${l.travelMs} travel)</span></td>
+            <td class="py-2 pr-3 font-mono tabular-nums">${l.camMs + l.modelMs} ms</td>
+            <td class="py-2 pr-3 font-mono tabular-nums text-[var(--success)]">${l.matchMs.toFixed(2)} ms</td>
+            <td class="py-2 pr-3 font-mono font-bold tabular-nums">${Math.round(l.total)} ms</td>
+            <td class="py-2 pr-3 font-mono text-[var(--code-foreground)]">${m.complexity}</td>
+            <td class="py-2 font-semibold" style="color:${badgeColor}">${status}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    function renderMoveButtons() {
+      const container = document.getElementById("moveButtons");
+      container.innerHTML = "";
+      MOVES.filter(m => m.type !== "baseline").forEach(m => {
+        const btn = document.createElement("button");
+        btn.className = "p-2.5 rounded-lg bg-[var(--background)] border border-[var(--border)] hover:border-[var(--primary)] text-left transition cursor-pointer";
+        btn.innerHTML = `
+          <div class="flex items-center justify-between gap-1">
+            <span class="text-xs font-semibold truncate">${m.name}</span>
+            <span class="px-1.5 py-0.5 rounded text-xs font-mono bg-[var(--card)] border border-[var(--border)]">${m.key}</span>
+          </div>
+          <div class="text-xs text-[var(--muted-foreground)] font-mono mt-1">${m.dispCm}cm • ${m.type === "transition" ? "COMBO" : "POSE"} ${m.dmg ? `• ${m.dmg}%` : ""}</div>
+        `;
+        btn.onclick = () => triggerMove(m);
+        container.appendChild(btn);
+      });
+    }
+
+    function triggerMove(move) {
+      const lat = calcLatency(move);
+      updateWaterfall(move, lat);
+      state.player.pose = move.id;
+      state.player.poseTimer = 26;
+      state.player.color = move.color;
+
+      if (move.shield) {
+        state.player.shield = 40;
+        state.banner = `SHIELD UP (${Math.round(lat.total)}ms)`;
+        state.bannerColor = "#38bdf8";
+        state.bannerTimer = 45;
+        document.getElementById("lastResultBadge").textContent = state.banner;
+        return;
+      }
+      if (move.dash) {
+        state.player.vx = 6;
+        state.banner = `DASH (${Math.round(lat.total)}ms)`;
+        state.bannerColor = "#14b8a6";
+        state.bannerTimer = 40;
+        document.getElementById("lastResultBadge").textContent = state.banner;
+        return;
+      }
+
+      // Queue attack after realistic end-to-end latency
+      const botReact = BOT_MODES[botIdx].reactMs;
+      state.banner = `WINDING UP... (${Math.round(lat.total)}ms)`;
+      state.bannerColor = move.color;
+      state.bannerTimer = 50;
+      document.getElementById("lastResultBadge").textContent = state.banner;
+
+      setTimeout(() => {
+        const dodged = lat.total >= botReact;
+        if (dodged) {
+          state.cpu.dodge = 24;
+          state.cpu.vx = 4;
+          state.banner = `DODGED! Bot reacted in ${botReact}ms vs ${Math.round(lat.total)}ms`;
+          state.bannerColor = "#ef4444";
+        } else {
+          state.cpu.hit = 20;
+          state.cpu.pct += move.dmg;
+          state.cpu.vx = move.kb * 0.7;
+          for (let i = 0; i < 10; i++) {
+            state.sparks.push({ x: state.cpu.x - 18, y: state.cpu.y - 26, vx: (Math.random() - 0.5) * 6, vy: (Math.random() - 0.5) * 6, life: 22, color: move.color });
+          }
+          state.banner = `HIT! +${move.dmg}% (${Math.round(lat.total)}ms beats ${botReact}ms bot!)`;
+          state.bannerColor = "#22c55e";
+        }
+        state.bannerTimer = 60;
+        document.getElementById("cPct").textContent = `${state.cpu.pct}%`;
+        document.getElementById("lastResultBadge").textContent = state.banner;
+      }, Math.min(450, Math.round(lat.total)));
+    }
+
+    function drawFighter(x, y, color, opts = {}) {
+      ctx.save();
+      ctx.translate(x, y);
+      if (opts.shield > 0) {
+        ctx.beginPath();
+        ctx.arc(0, -28, 36, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(56, 189, 248, 0.22)";
+        ctx.fill();
+        ctx.strokeStyle = "#38bdf8";
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+      }
+      if (opts.dodge > 0) ctx.globalAlpha = 0.45;
+      ctx.strokeStyle = opts.hit > 0 ? "#ffffff" : color;
+      ctx.lineWidth = 5;
+      ctx.lineCap = "round";
+      // Head
+      ctx.beginPath(); ctx.arc(0, -56, 11, 0, Math.PI * 2); ctx.stroke();
+      // Torso
+      ctx.beginPath(); ctx.moveTo(0, -45); ctx.lineTo(0, -14); ctx.stroke();
+      // Legs
+      ctx.beginPath(); ctx.moveTo(0, -14); ctx.lineTo(-12, 8); ctx.moveTo(0, -14); ctx.lineTo(12, 8); ctx.stroke();
+      // Arms / Attack pose
+      ctx.beginPath();
+      if (opts.pose === "micro_jab" || opts.pose === "fsmash_tr") {
+        ctx.moveTo(0, -38); ctx.lineTo(44, -38);
+        ctx.moveTo(0, -38); ctx.lineTo(-14, -24);
+      } else if (opts.pose === "uppercut_tr") {
+        ctx.moveTo(0, -38); ctx.lineTo(24, -74);
+        ctx.moveTo(0, -38); ctx.lineTo(-12, -24);
+      } else if (opts.pose === "roundhouse") {
+        ctx.moveTo(0, -14); ctx.lineTo(52, -32);
+        ctx.moveTo(0, -38); ctx.lineTo(-18, -28);
+      } else {
+        ctx.moveTo(0, -38); ctx.lineTo(16, -24);
+        ctx.moveTo(0, -38); ctx.lineTo(-14, -24);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function loop() {
+      const th = getThemeColors();
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Background subtle grid
+      ctx.strokeStyle = th.border;
+      ctx.globalAlpha = 0.25;
+      for (let gx = 40; gx < canvas.width; gx += 40) {
+        ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, canvas.height); ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+
+      // Stage platform (Battlefield vibes)
+      ctx.fillStyle = th.border;
+      ctx.fillRect(100, 238, 560, 18);
+      ctx.fillStyle = th.primary;
+      ctx.fillRect(100, 238, 560, 4);
+
+      // Physics decay
+      state.player.x = Math.max(150, Math.min(390, state.player.x + state.player.vx));
+      state.player.vx *= 0.85;
+      if (state.player.poseTimer > 0) state.player.poseTimer--;
+      else state.player.pose = "idle";
+      if (state.player.shield > 0) state.player.shield--;
+
+      state.cpu.x = Math.max(360, Math.min(620, state.cpu.x + state.cpu.vx));
+      state.cpu.vx *= 0.88;
+      // Gently return CPU toward center-right
+      if (state.cpu.hit === 0 && state.cpu.dodge === 0) state.cpu.x += (480 - state.cpu.x) * 0.04;
+      if (state.cpu.dodge > 0) state.cpu.dodge--;
+      if (state.cpu.hit > 0) state.cpu.hit--;
+
+      drawFighter(state.player.x, state.player.y, state.player.color, state.player);
+      drawFighter(state.cpu.x, state.cpu.y, state.cpu.color, state.cpu);
+
+      // Sparks
+      state.sparks = state.sparks.filter(s => s.life > 0);
+      for (const s of state.sparks) {
+        s.x += s.vx; s.y += s.vy; s.life--;
+        ctx.fillStyle = s.color;
+        ctx.fillRect(s.x, s.y, 4, 4);
+      }
+
+      // Banner
+      if (state.bannerTimer > 0) {
+        state.bannerTimer--;
+        ctx.font = "bold 15px ui-monospace, monospace";
+        ctx.textAlign = "center";
+        ctx.fillStyle = state.bannerColor;
+        ctx.fillText(state.banner, canvas.width / 2, 42);
+      }
+
+      requestAnimationFrame(loop);
+    }
+
+    document.getElementById("toggleModeBtn").onclick = () => {
+      botIdx = (botIdx + 1) % BOT_MODES.length;
+      document.getElementById("toggleModeBtn").textContent = BOT_MODES[botIdx].label;
+      renderTable();
+    };
+    document.getElementById("resetMatchBtn").onclick = () => {
+      state.player.pct = 0; state.cpu.pct = 0; state.player.x = 260; state.cpu.x = 480;
+      document.getElementById("pPct").textContent = "0%";
+      document.getElementById("cPct").textContent = "0%";
+      document.getElementById("lastResultBadge").textContent = "Match reset!";
+    };
+    ["camFps", "mpModel", "earlyFlick"].forEach(id => {
+      document.getElementById(id).onchange = () => {
+        renderTable();
+        updateWaterfall(MOVES[2], calcLatency(MOVES[2]));
+      };
+    });
+    window.addEventListener("keydown", (e) => {
+      const m = MOVES.find(x => x.key === e.key);
+      if (m) triggerMove(m);
+    });
+    window.addEventListener("themechange", () => {});
+
+    renderMoveButtons();
+    renderTable();
+    updateWaterfall(MOVES[2], calcLatency(MOVES[2]));
+    loop();
+  </script>
+</body>
+</html>

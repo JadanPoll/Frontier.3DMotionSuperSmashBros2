@@ -33,6 +33,8 @@ smash_motion/runner.py           Live webcam runner (dry-run by default; --send-
 ```
 
 - **Mii-like Pose & Controls Studio (`ui/index.html`)**: open directly in any browser to inspect poses, test invariance, map poses & transitions to Smash buttons, and export `profile.json`.
+- **Browser Dojo Mini-Game & Latency Lab (`ui/dojo.html`)**: lightweight 1v1 Smash-style demonstrative web game showing how physical displacement time beats algorithm latency.
+- **Latency & Complexity Analysis (`docs/latency_budget.md`)**: stage-by-stage breakdown from intended human action → in-game input (neural + physical displacement + webcam + MediaPipe + matcher + display).
 - **Portable `profile.json`**: exact same schema shared between `ui/index.html` and `smash_motion/runner.py`.
 - **Legacy archive**: the original README notes are preserved at [`docs/legacy_readme_notes.md`](docs/legacy_readme_notes.md).
 
