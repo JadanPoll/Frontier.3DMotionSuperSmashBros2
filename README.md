@@ -32,9 +32,11 @@ smash_motion/bindings.py         Smash-style button map: TAP / HOLD / COMBO + pr
 smash_motion/runner.py           Live webcam runner (dry-run by default; --send-keys for emulator input)
 ```
 
-- **Mii-like Pose & Controls Studio (`ui/index.html`)**: open directly in any browser to inspect poses, test invariance, map poses & transitions to Smash buttons, and export `profile.json`.
-- **Browser Dojo Mini-Game & Latency Lab (`ui/dojo.html`)**: lightweight 1v1 Smash-style demonstrative web game showing how physical displacement time beats algorithm latency.
-- **Latency & Complexity Analysis (`docs/latency_budget.md`)**: stage-by-stage breakdown from intended human action → in-game input (neural + physical displacement + webcam + MediaPipe + matcher + display).
+- **Mii-like Pose & Controls Studio (`ui/index.html`)**: [Open live](https://raw.githack.com/JadanPoll/Frontier.3DMotionSuperSmashBros2/refs/heads/main/ui/index.html) — inspect poses, test invariance, map poses & transitions to Smash buttons, and export `profile.json`.
+- **Finger Puppet Tracker (`ui/puppet.html`)**: [Open live](https://raw.githack.com/JadanPoll/Frontier.3DMotionSuperSmashBros2/refs/heads/main/ui/puppet.html) — `160×120` HSV colored-dot tracker + MediaPipe Hands `✨ Auto` bootstrap handoff.
+- **Browser Dojo Mini-Game & Latency Lab (`ui/dojo.html`)**: [Open live](https://raw.githack.com/JadanPoll/Frontier.3DMotionSuperSmashBros2/refs/heads/main/ui/dojo.html) — lightweight 1v1 Smash-style duel with single stacked latency bar & Bot needle.
+- **Cache-safe GitHack versioning (`ui/js/version.js`)**: automatically checks `commits/main` (`cache: 'no-store'`) and redirects `raw.githack.com` to the immutable commit-pinned `rawcdn.githack.com/<sha>/...` URL so stale CDN copies never linger.
+- **Latency & Complexity Analysis (`docs/latency_budget.md`)**: stage-by-stage breakdown from intended human action → in-game input.
 - **Portable `profile.json`**: exact same schema shared between `ui/index.html` and `smash_motion/runner.py`.
 - **Legacy archive**: the original README notes are preserved at [`docs/legacy_readme_notes.md`](docs/legacy_readme_notes.md).
 
