@@ -54,9 +54,10 @@
       <div class="row">
         <a href="index.html" class="btn icon" title="Back to Studio">←</a>
         <strong style="font-size:15px;">Puppet</strong>
-        <span class="mono muted">zero ML · <strong id="trackMs" style="color:var(--ok)">0.00ms</strong></span>
+        <span class="mono muted"><span id="modeBadge">sim</span> · <strong id="trackMs" style="color:var(--ok)">0.00ms</strong></span>
       </div>
       <div class="row">
+        <button id="autoBtn" class="btn" title="Auto-calibrate with MediaPipe Hands (handoff to HSV if colored fingertips detected)">✨ Auto</button>
         <button id="camBtn" class="btn icon" title="Toggle live webcam">📷</button>
         <button id="gearBtn" class="btn icon" title="Tracker tuning">⚙</button>
       </div>
@@ -265,6 +266,70 @@
       }
     }
 
+    const TIP_INDICES = [4, 8, 12, 16]; // Thumb, Index, Middle, Ring
+    let handLandmarker = null, trackMode = "sim", mpSamples = [], mpWarmFrames = 0;
+
+    function sampleAvgHsv(px, py) {
+      let r = 0, g = 0, b = 0, n = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const x = Math.max(0, Math.min(PROC_W - 1, Math.floor(px + dx)));
+          const y = Math.max(0, Math.min(PROC_H - 1, Math.floor(py + dy)));
+          const d = pctx.getImageData(x, y, 1, 1).data;
+          r += d[0]; g += d[1]; b += d[2]; n++;
+        }
+      }
+      r = Math.round(r / n); g = Math.round(g / n); b = Math.round(b / n);
+      const [h, s, v] = rgbToHsv(r, g, b);
+      return { h, s, v, r, g, b };
+    }
+
+    function tryHandoffFromSamples() {
+      const candidates = DOTS.map((d, i) => {
+        const list = mpSamples.map((fr) => fr[i]).filter(Boolean);
+        if (!list.length) return null;
+        const avgS = list.reduce((a, x) => a + x.s, 0) / list.length;
+        const avgV = list.reduce((a, x) => a + x.v, 0) / list.length;
+        // Circular mean hue
+        const sinSum = list.reduce((a, x) => a + Math.sin(x.h * Math.PI / 180), 0);
+        const cosSum = list.reduce((a, x) => a + Math.cos(x.h * Math.PI / 180), 0);
+        const avgH = (Math.atan2(sinSum, cosSum) * 180 / Math.PI + 360) % 360;
+        const last = list[list.length - 1];
+        return { idx: i, h: avgH, s: avgS, v: avgV, hex: `rgb(${last.r},${last.g},${last.b})` };
+      }).filter((c) => c && c.s >= 0.35 && c.v >= 0.22);
+
+      // Keep only mutually distinct hues (>= 28 deg apart)
+      const distinct = [];
+      for (const c of candidates) {
+        if (distinct.every((d) => hueDist(d.h, c.h) >= 28)) distinct.push(c);
+      }
+
+      if (distinct.length >= 4) {
+        for (const c of distinct) {
+          DOTS[c.idx].h = c.h; DOTS[c.idx].s = c.s; DOTS[c.idx].v = c.v; DOTS[c.idx].hex = c.hex;
+        }
+        renderChips();
+        if (handLandmarker) { handLandmarker.close(); handLandmarker = null; }
+        trackMode = "hsv";
+        $("modeBadge").textContent = "HSV (auto)";
+        $("modeBadge").style.color = "var(--ok)";
+        $("status").textContent = "4 colors locked → dropped MediaPipe!";
+        $("autoBtn").classList.remove("live");
+      } else if (distinct.length > 0) {
+        for (const c of distinct) {
+          DOTS[c.idx].h = c.h; DOTS[c.idx].s = c.s; DOTS[c.idx].v = c.v; DOTS[c.idx].hex = c.hex;
+        }
+        renderChips();
+        $("modeBadge").textContent = `MP (${distinct.length}/4 colors)`;
+        $("modeBadge").style.color = "var(--warn)";
+        $("status").textContent = `Found ${distinct.length}/4 colors — staying on MP`;
+      } else {
+        $("modeBadge").textContent = "MP (no colors)";
+        $("modeBadge").style.color = "var(--warn)";
+        $("status").textContent = "Bare hand — MP active (~14ms warning)";
+      }
+    }
+
     function tick() {
       const t0 = performance.now();
       let found = 4;
@@ -274,8 +339,37 @@
         pctx.scale(-1, 1);
         pctx.drawImage(video, -PROC_W, 0, PROC_W, PROC_H);
         pctx.restore();
-        const img = pctx.getImageData(0, 0, PROC_W, PROC_H);
-        found = trackBlobs(img);
+
+        if (trackMode === "mp" && handLandmarker) {
+          const res = handLandmarker.detectForVideo(video, t0);
+          found = 0;
+          if (res.landmarks && res.landmarks[0]) {
+            const lm = res.landmarks[0];
+            const frameSamples = [];
+            DOTS.forEach((dot, i) => {
+              const tip = lm[TIP_INDICES[i]];
+              dot.px = dot.x; dot.py = dot.y;
+              dot.x = (1 - tip.x) * view.width; // mirror X
+              dot.y = tip.y * view.height;
+              dot.found = true;
+              found++;
+              if (mpWarmFrames < 12) {
+                frameSamples[i] = sampleAvgHsv((1 - tip.x) * PROC_W, tip.y * PROC_H);
+              }
+            });
+            if (mpWarmFrames < 12) {
+              mpSamples.push(frameSamples);
+              mpWarmFrames++;
+              if (mpWarmFrames === 12) tryHandoffFromSamples();
+            }
+          } else {
+            DOTS.forEach((d) => d.found = false);
+          }
+        } else {
+          const img = pctx.getImageData(0, 0, PROC_W, PROC_H);
+          found = trackBlobs(img);
+        }
+
         // Mirror draw onto display canvas
         vctx.save();
         vctx.scale(-1, 1);
@@ -285,7 +379,6 @@
         vctx.fillStyle = "#070a12";
         vctx.fillRect(0, 0, view.width, view.height);
         for (const d of DOTS) { d.px = d.x; d.py = d.y; }
-        // Keep last sim drag velocity via subtle decay
         if (dragDot && lastDrag) { dragDot.px = lastDrag.x; dragDot.py = lastDrag.y; lastDrag = { x: dragDot.x, y: dragDot.y }; }
       }
       evaluateInputs();
@@ -333,9 +426,14 @@
     $("camBtn").onclick = async () => {
       if (camActive) {
         camActive = false;
+        trackMode = "sim";
+        if (handLandmarker) { handLandmarker.close(); handLandmarker = null; }
         if (stream) stream.getTracks().forEach((t) => t.stop());
         video.srcObject = null;
         $("camBtn").classList.remove("live");
+        $("autoBtn").classList.remove("live");
+        $("modeBadge").textContent = "sim";
+        $("modeBadge").style.color = "";
         $("status").textContent = "Drag dots to pinch";
         return;
       }
@@ -347,10 +445,51 @@
         video.srcObject = stream;
         await video.play();
         camActive = true;
+        trackMode = "hsv";
         $("camBtn").classList.add("live");
-        $("status").textContent = "Tap a chip, then click dot on video";
+        $("modeBadge").textContent = "HSV";
+        $("status").textContent = "Tap a chip + dot, or hit ✨ Auto";
       } catch (err) {
         $("status").textContent = err.message;
+      }
+    };
+
+    $("autoBtn").onclick = async () => {
+      if (!camActive) await $("camBtn").onclick();
+      if (!camActive) return;
+      if (trackMode === "mp" && handLandmarker) {
+        handLandmarker.close(); handLandmarker = null;
+        trackMode = "hsv";
+        $("autoBtn").classList.remove("live");
+        $("modeBadge").textContent = "HSV";
+        $("modeBadge").style.color = "";
+        $("status").textContent = "Switched to pure HSV";
+        return;
+      }
+      $("status").textContent = "Loading MediaPipe Hands...";
+      try {
+        const vision = await import("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs");
+        const fileset = await vision.FilesetResolver.forVisionTasks(
+          "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+        );
+        handLandmarker = await vision.HandLandmarker.createFromOptions(fileset, {
+          baseOptions: {
+            modelAssetPath:
+              "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
+            delegate: "GPU",
+          },
+          runningMode: "VIDEO",
+          numHands: 1,
+        });
+        mpSamples = [];
+        mpWarmFrames = 0;
+        trackMode = "mp";
+        $("autoBtn").classList.add("live");
+        $("modeBadge").textContent = "MP (calibrating)";
+        $("modeBadge").style.color = "var(--warn)";
+        $("status").textContent = "Show 4 fingertips — sampling 12 frames...";
+      } catch (err) {
+        $("status").textContent = `MP load failed: ${err.message}`;
       }
     };
 
