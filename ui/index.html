@@ -3,283 +3,218 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Frontier 3D Motion Smash v2 — Live Webcam, Voice Kiai & Controls Studio</title>
+  <title>Frontier Motion Smash</title>
   <style>
     :root {
-      --background: #0b0f19;
-      --card: #131a29;
-      --border: #243047;
-      --foreground: #f1f5f9;
-      --muted-foreground: #94a3b8;
-      --primary: #38bdf8;
-      --primary-foreground: #082f49;
-      --secondary: #1e293b;
-      --secondary-foreground: #e2e8f0;
-      --success: #22c55e;
-      --warning: #f59e0b;
-      --error: #ef4444;
-      --code-foreground: #38bdf8;
+      --bg: #0b0f19;
+      --card: #121926;
+      --line: #232f46;
+      --fg: #f1f5f9;
+      --muted: #8b9bb4;
+      --accent: #38bdf8;
+      --accent-ink: #082f49;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --bad: #ef4444;
     }
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--background); color: var(--foreground); }
-    .wrap { max-width: 1160px; margin: 0 auto; padding: 20px 16px; }
-    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
-    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-    .between { justify-content: space-between; }
-    .btn { padding: 7px 13px; border-radius: 8px; border: 1px solid var(--border); background: var(--secondary); color: var(--foreground); font-size: 12px; font-weight: 600; cursor: pointer; text-decoration: none; }
-    .btn.primary { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
-    .btn.danger { color: var(--error); }
-    .btn:hover { opacity: 0.92; }
-    .grid { display: grid; gap: 12px; }
-    .grid-poses { grid-template-columns: repeat(auto-fill, minmax(125px, 1fr)); }
-    .pose-card { display: flex; flex-direction: column; align-items: center; padding: 10px; border-radius: 10px; background: var(--background); border: 1px solid var(--border); color: var(--foreground); cursor: pointer; }
-    .pose-card.active { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
-    .pill { padding: 3px 7px; border-radius: 5px; font-family: monospace; font-size: 12px; border: 1px solid var(--border); background: var(--card); color: var(--muted-foreground); cursor: pointer; }
-    .pill.on { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
+    body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, sans-serif; background: var(--bg); color: var(--fg); }
+    .app { max-width: 1040px; margin: 0 auto; padding: 14px 16px; }
+    .bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--line); margin-bottom: 14px; flex-wrap: wrap; }
+    .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 32px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--fg); font-size: 12px; font-weight: 600; cursor: pointer; text-decoration: none; }
+    .btn.icon { width: 32px; padding: 0; font-size: 14px; }
+    .btn.on, .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+    .btn.live { background: var(--ok); color: #052e16; border-color: var(--ok); }
+    .btn.danger { color: var(--bad); }
+    .btn:hover { opacity: 0.9; }
     .hidden { display: none !important; }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-    .muted { color: var(--muted-foreground); font-size: 12px; }
-    input, select { background: var(--background); color: var(--foreground); border: 1px solid var(--border); border-radius: 6px; padding: 4px 7px; font-size: 12px; }
-    .bar-bg { position: relative; height: 12px; border-radius: 999px; background: var(--card); border: 1px solid var(--border); overflow: hidden; margin-top: 6px; }
-    .bar-fill { height: 100%; border-radius: 999px; transition: width 0.08s ease; }
-    .marker { position: absolute; top: 0; bottom: 0; width: 2px; }
-    .cols-2 { display: grid; grid-template-columns: 1.25fr 1fr; gap: 16px; }
-    @media (max-width: 860px) { .cols-2 { grid-template-columns: 1fr; } }
-    .flash { transform: scale(1.1); box-shadow: 0 0 0 2px var(--primary), 0 0 16px rgba(56,189,248,0.5); }
-    .log { min-height: 220px; max-height: 320px; overflow-y: auto; background: var(--background); border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-family: monospace; font-size: 12px; }
-    .spectrum { display: flex; align-items: flex-end; gap: 4px; height: 76px; background: var(--background); border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
-    .spec-bar { flex: 1; background: var(--primary); border-radius: 3px 3px 0 0; min-height: 3px; transition: height 0.04s linear; }
-    video { width: 100%; border-radius: 8px; background: #000; transform: scaleX(-1); }
+    .muted { color: var(--muted); font-size: 12px; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+    .split { display: grid; grid-template-columns: 1.15fr 1fr; gap: 14px; align-items: start; }
+    @media (max-width: 780px) { .split { grid-template-columns: 1fr; } }
+
+    /* Mii Locker Pose Grid */
+    .locker { display: grid; grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); gap: 8px; }
+    .pose-tile { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 6px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); color: var(--fg); cursor: pointer; }
+    .pose-tile.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+    .pose-tile .badge { position: absolute; top: 5px; right: 5px; font-size: 10px; }
+    .pose-tile .add { font-size: 26px; color: var(--muted); line-height: 76px; }
+
+    /* Gauge */
+    .gauge-track { position: relative; height: 10px; border-radius: 999px; background: var(--bg); border: 1px solid var(--line); overflow: hidden; }
+    .gauge-fill { height: 100%; border-radius: 999px; transition: width 0.08s linear; }
+    .tick { position: absolute; top: 0; bottom: 0; width: 2px; }
+
+    /* Mic Kiai Pill */
+    .kiai-pill { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); }
+    .dots { display: inline-flex; gap: 4px; align-items: center; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
+    .dot.filled { background: var(--accent); }
+    .dot.ok { background: var(--ok); }
+    .dot.bad { background: var(--bad); }
+
+    /* Mini spectrum strip */
+    .spec-strip { display: flex; align-items: flex-end; gap: 2px; height: 22px; width: 64px; }
+    .spec-bar { flex: 1; background: var(--muted); border-radius: 2px 2px 0 0; min-height: 2px; }
+    .spec-strip.hot .spec-bar { background: var(--ok); }
+
+    /* Interactive Mini GameCube Pad */
+    .bind-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); flex-wrap: wrap; }
+    .gc-pad { display: inline-flex; align-items: center; gap: 8px; }
+    .gc-btn { cursor: pointer; transition: fill 0.08s, stroke 0.08s; }
+    .gc-btn rect, .gc-btn circle, .gc-btn polygon { fill: var(--card); stroke: var(--line); stroke-width: 1.5; }
+    .gc-btn text { fill: var(--muted); font-size: 9px; font-weight: 700; font-family: ui-monospace, monospace; pointer-events: none; text-anchor: middle; dominant-baseline: central; }
+    .gc-btn.on rect, .gc-btn.on circle, .gc-btn.on polygon { fill: var(--accent); stroke: var(--accent); }
+    .gc-btn.on text { fill: var(--accent-ink); }
+
+    /* Clickable SVG Skeleton */
+    .zone { cursor: pointer; transition: opacity 0.12s; }
+    .zone.off { opacity: 0.2; }
+
+    /* Settings Drawer */
+    .drawer { position: fixed; top: 0; right: 0; width: 290px; max-width: 92vw; height: 100vh; background: var(--card); border-left: 1px solid var(--line); padding: 16px; overflow-y: auto; z-index: 40; display: flex; flex-direction: column; gap: 14px; box-shadow: -8px 0 28px rgba(0,0,0,0.45); }
+    .drawer label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+    input[type="text"], input[type="number"], select { background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font-size: 12px; }
+    video { width: 100%; border-radius: 8px; background: #000; transform: scaleX(-1); max-height: 180px; object-fit: cover; }
   </style>
 </head>
 <body>
-  <div class="wrap">
-    <header class="row between" style="padding-bottom:16px; border-bottom:1px solid var(--border); margin-bottom:16px;">
-      <div>
-        <div class="row" style="gap:8px;">
-          <span style="background:var(--primary); color:var(--primary-foreground); padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700;">v2.1 LIVE</span>
-          <span class="mono muted">MediaPipe Lite • One-Euro Filter • Web Audio Kiai • Zero Drift</span>
-        </div>
-        <h1 style="margin:6px 0 4px; font-size:20px;">Frontier 3D Motion Smash — Mii Pose, Voice &amp; Controls Studio</h1>
-        <p class="muted" style="margin:0;">Serve via <code class="mono">python3 -m http.server 8000</code> (inside <code class="mono">ui/</code>) for live webcam/mic, or test immediately with built-in simulators.</p>
+  <div class="app">
+    <!-- Minimal Header -->
+    <header class="bar">
+      <div class="row">
+        <strong style="font-size:15px;">Motion Smash</strong>
+        <button data-tab="poses" class="btn primary tab-btn">Poses</button>
+        <button data-tab="controls" class="btn tab-btn">Controls</button>
+        <a href="dojo.html" class="btn">Play ▶</a>
       </div>
       <div class="row">
-        <a href="dojo.html" class="btn">Open Dojo Game →</a>
-        <button id="exportBtn" class="btn primary">Export profile.json</button>
-        <label class="btn">Import JSON<input id="importInput" type="file" accept="application/json" class="hidden" /></label>
+        <button id="exportBtn" class="btn icon" title="Export profile.json">↓</button>
+        <label class="btn icon" title="Import profile.json">↑<input id="importInput" type="file" accept="application/json" class="hidden" /></label>
+        <button id="gearBtn" class="btn icon" title="Tuning settings">⚙</button>
       </div>
     </header>
 
-    <nav class="row" style="margin-bottom:16px;">
-      <button data-tab="poses" class="btn primary tab-btn">1. My Poses &amp; Live Webcam</button>
-      <button data-tab="voice" class="btn tab-btn">2. Voice Kiai Pre-Warm</button>
-      <button data-tab="controls" class="btn tab-btn">3. Smash Controls Map</button>
-      <button data-tab="arena" class="btn tab-btn">4. Live Test Arena</button>
-    </nav>
-
-    <!-- TAB 1: POSES & LIVE WEBCAM -->
-    <section id="tab-poses" class="cols-2">
-      <div style="display:flex; flex-direction:column; gap:16px;">
-        <div class="card">
-          <div class="row between" style="margin-bottom:10px;">
-            <div>
-              <strong>Live MediaPipe Pose Webcam</strong>
-              <div id="camStatus" class="muted">Offline simulator mode — click Enable to stream live poses.</div>
-            </div>
-            <div class="row">
-              <label class="muted row" style="gap:4px;"><input id="oneEuroToggle" type="checkbox" checked /> One-Euro</label>
-              <button id="camToggleBtn" class="btn primary">Enable Live Webcam</button>
-            </div>
-          </div>
-          <div id="camPanel" class="hidden" style="display:grid; grid-template-columns:1fr 160px; gap:10px; align-items:start;">
-            <video id="webcamVideo" playsinline muted></video>
-            <div style="display:flex; flex-direction:column; gap:8px;">
-              <div class="muted">Live Latency</div>
-              <div class="mono" style="font-size:12px;">MP: <strong id="liveMpMs">--</strong> ms</div>
-              <div class="mono" style="font-size:12px;">Filter: <strong id="liveFilterMs">--</strong> ms</div>
-              <div class="mono" style="font-size:12px;">Match: <strong id="liveMatchMs">--</strong> ms</div>
-              <button id="captureCountdownBtn" class="btn primary" style="margin-top:6px;">Capture (3-2-1)</button>
-              <div id="countdownText" class="mono" style="font-size:18px; font-weight:700; color:var(--warning); text-align:center;"></div>
-            </div>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="row between" style="margin-bottom:12px;">
-            <strong>Saved Pose Templates (Mii Locker)</strong>
-            <button id="addPoseBtn" class="btn">+ Save Current as Pose</button>
-          </div>
-          <div id="poseGrid" class="grid grid-poses"></div>
-        </div>
-      </div>
-
-      <div class="card" style="display:flex; flex-direction:column; gap:12px;">
-        <div class="row between">
-          <div>
-            <strong id="inspectorTitle">Inspect Pose</strong>
-            <div id="inspectorDesc" class="muted">Select a pose to verify recognition.</div>
-          </div>
-          <button id="deletePoseBtn" class="btn danger">Delete</button>
-        </div>
-
-        <div style="display:grid; grid-template-columns:120px 1fr; gap:12px; align-items:center; background:var(--background); border:1px solid var(--border); border-radius:10px; padding:12px;">
-          <svg id="inspectorSvg" viewBox="0 0 120 140" width="115" height="132"></svg>
-          <div>
-            <div class="row between"><span class="muted">Match Score</span><strong id="matchScoreText" class="mono">--%</strong></div>
-            <div class="bar-bg">
-              <div id="matchScoreBar" class="bar-fill" style="width:0%; background:var(--success);"></div>
-              <div id="exitMarker" class="marker" style="background:var(--warning);"></div>
-              <div id="enterMarker" class="marker" style="background:var(--foreground);"></div>
-            </div>
-            <div class="row between" style="margin-top:6px;">
-              <span id="matchStateBadge" style="font-size:11px; font-weight:700;">READY</span>
-              <span id="matchLatencyText" class="mono muted">0.00 ms</span>
-            </div>
-            <div class="muted" style="margin-top:8px; display:flex; justify-content:space-between;">
-              <span>Bones: <strong id="boneScoreText" class="mono">--%</strong></span>
-              <span>Angles: <strong id="angleScoreText" class="mono">--%</strong></span>
-            </div>
-          </div>
-        </div>
-
-        <div style="background:var(--background); border:1px solid var(--border); border-radius:10px; padding:12px;">
-          <div class="row between" style="margin-bottom:8px;">
-            <strong style="font-size:12px;">Test Invariance (Simulator)</strong>
-            <button id="snapMatchBtn" class="btn" style="padding:2px 8px;">Clean</button>
-          </div>
-          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; font-size:12px;">
-            <label>Yaw Turn <span id="yawVal" class="mono muted">0°</span><input id="simYaw" type="range" min="-45" max="45" value="0" style="width:100%;" /></label>
-            <label>Camera Scale <span id="scaleVal" class="mono muted">1.0x</span><input id="simScale" type="range" min="45" max="150" value="100" style="width:100%;" /></label>
-            <label>Noise <span id="noiseVal" class="mono muted">0%</span><input id="simNoise" type="range" min="0" max="40" value="0" style="width:100%;" /></label>
-            <label style="display:flex; align-items:center; gap:6px; padding-top:12px;"><input id="simSeated" type="checkbox" /> Occlude legs</label>
-          </div>
-        </div>
-
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; font-size:12px;">
-          <label>Name<input id="editName" type="text" style="width:100%; margin-top:4px;" /></label>
-          <label>Region Mask
-            <select id="editRegion" style="width:100%; margin-top:4px;">
-              <option value="full_body">Full Body</option>
-              <option value="upper_body">Upper Body</option>
-              <option value="arms_only">Arms Only</option>
-              <option value="legs_only">Legs Only</option>
-              <option value="torso_only">Torso Only</option>
-            </select>
-          </label>
-        </div>
-        <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; font-size:12px;">
-          <label>Enter <span id="enterVal" class="mono muted">84%</span><input id="editEnter" type="range" min="55" max="98" value="84" style="width:100%;" /></label>
-          <label>Exit <span id="exitVal" class="mono muted">74%</span><input id="editExit" type="range" min="45" max="95" value="74" style="width:100%;" /></label>
-          <label>Hold <span id="holdVal" class="mono muted">30ms</span><input id="editHold" type="range" min="0" max="180" step="5" value="30" style="width:100%;" /></label>
-        </div>
-      </div>
-    </section>
-
-    <!-- TAB 2: VOICE KIAI PRE-WARM LAB -->
-    <section id="tab-voice" class="hidden cols-2">
-      <div class="card" style="display:flex; flex-direction:column; gap:12px;">
-        <div class="row between">
-          <div>
-            <strong>Pre-Registered Voice Cue (Zero-ML FFT)</strong>
-            <div id="micStatus" class="muted">Mic off — enable live Web Audio or simulate cues.</div>
-          </div>
-          <button id="micToggleBtn" class="btn primary">Enable Mic</button>
-        </div>
-
-        <div id="spectrumBars" class="spectrum"></div>
-
-        <div class="row between" style="font-size:12px;">
-          <div class="row" style="gap:10px;">
-            <span class="muted">RMS: <strong id="micRms" class="mono">0.00</strong></span>
-            <span class="muted">Flux: <strong id="micFlux" class="mono">0.00</strong></span>
-            <span class="muted">Crest: <strong id="micCrest" class="mono">0.0dB</strong></span>
-            <span class="muted">&ge;2kHz: <strong id="micHigh" class="mono">0%</strong></span>
-          </div>
-          <label class="muted row" style="gap:6px;">Onset Gate <input id="onsetSlider" type="range" min="5" max="60" value="22" /><span id="onsetVal" class="mono">0.22</span></label>
-        </div>
-
-        <div style="background:var(--background); border:1px solid var(--border); border-radius:10px; padding:12px; display:flex; flex-direction:column; gap:8px;">
-          <div class="row between">
-            <strong style="font-size:12px;">Register New Kiai Cue (Verify 3×)</strong>
-            <span id="cueSamplesText" class="mono muted">0 / 3 samples</span>
-          </div>
-          <div class="row">
-            <input id="cueLabelInput" type="text" value="AI!" placeholder="e.g. AI!, Vision!, Chidori!" style="flex:1;" />
-            <select id="cuePoseSelect"></select>
-            <button id="recordCueBtn" class="btn primary">Capture Peak Sample</button>
-          </div>
-          <div class="muted">Tip: Click <strong>Capture Peak Sample</strong> while shouting your cue (3× averages a volume-invariant template with zero speech-to-text lag).</div>
-        </div>
-
-        <div class="card" style="background:var(--background); padding:12px;">
-          <strong style="font-size:12px; display:block; margin-bottom:8px;">Registered Voice ↔ Pose Links (Adaptive Trust)</strong>
-          <div id="voiceLinksList" style="display:flex; flex-direction:column; gap:8px;"></div>
-        </div>
-      </div>
-
-      <div class="card" style="display:flex; flex-direction:column; gap:12px;">
-        <strong>Test Speculative Pre-Warm &amp; Anti-Cheese Decay</strong>
-        <p class="muted" style="margin:0;">Watch how shouting without following through decays trust and auto-decouples the voice cue — and how honest follow-through re-links it!</p>
-        <div class="row">
-          <button id="simShoutBtn" class="btn primary">1. Shout Cue (PREWARM)</button>
-          <button id="simFollowBtn" class="btn">2a. Follow-Through Pose</button>
-          <button id="simFeintBtn" class="btn">2b. Feint to Guard</button>
-        </div>
-        <div id="voiceLog" class="log"><span class="muted">Click "Shout Cue" to test speculative execution...</span></div>
-      </div>
-    </section>
-
-    <!-- TAB 3: CONTROLS -->
-    <section id="tab-controls" class="hidden" style="display:flex; flex-direction:column; gap:16px;">
+    <!-- TAB 1: POSES -->
+    <main id="tab-poses" class="split">
+      <!-- Mii Locker -->
       <div class="card">
-        <strong style="display:block; margin-bottom:10px;">Pose → Button Bindings</strong>
+        <div id="poseGrid" class="locker"></div>
+      </div>
+
+      <!-- Live Check -->
+      <div class="card" style="display:flex; flex-direction:column; gap:12px;">
+        <div class="row" style="justify-content:space-between;">
+          <input id="editName" type="text" style="font-weight:700; font-size:14px; border:none; background:transparent; padding:0; width:160px;" />
+          <div class="row">
+            <button id="camToggleBtn" class="btn icon" title="Toggle live webcam">📷</button>
+            <button id="captureBtn" class="btn icon hidden" title="Capture pose (3-2-1)">●</button>
+            <button id="deletePoseBtn" class="btn icon danger" title="Delete pose">🗑</button>
+          </div>
+        </div>
+
+        <video id="webcamVideo" playsinline muted class="hidden"></video>
+
+        <!-- Clickable Body-Region Skeleton + Match Gauge -->
+        <div style="display:grid; grid-template-columns:136px 1fr; gap:12px; align-items:center;">
+          <svg id="inspectorSvg" viewBox="0 0 120 140" width="136" height="156" style="background:var(--bg); border:1px solid var(--line); border-radius:10px;" title="Click arms, torso, or legs to toggle"></svg>
+          <div style="display:flex; flex-direction:column; gap:8px;">
+            <div class="row" style="justify-content:space-between;">
+              <strong id="matchPct" class="mono" style="font-size:28px; line-height:1;">--%</strong>
+              <span id="matchLat" class="mono muted">0.04ms</span>
+            </div>
+            <div class="gauge-track">
+              <div id="matchFill" class="gauge-fill" style="width:0%; background:var(--ok);"></div>
+              <div id="exitTick" class="tick" style="background:var(--warn);"></div>
+              <div id="enterTick" class="tick" style="background:var(--fg);"></div>
+            </div>
+            <div id="matchState" class="mono" style="font-size:11px; font-weight:700; color:var(--ok);">LOCKED</div>
+            <div class="muted" style="font-size:11px;">Tap limbs on figure to ignore.</div>
+          </div>
+        </div>
+
+        <!-- Inline Kiai Mic Cue Pill (replaces entire Voice Lab tab!) -->
+        <div class="kiai-pill">
+          <div class="row" style="gap:7px;">
+            <button id="micBtn" class="btn icon" title="Toggle mic">🎤</button>
+            <div id="specStrip" class="spec-strip"></div>
+            <span id="kiaiLabel" class="mono" style="font-size:12px; font-weight:700;">—</span>
+          </div>
+          <div class="row" style="gap:6px;">
+            <div id="kiaiDots" class="dots" title="Record 3 vocal peaks to lock cue">
+              <span class="dot"></span><span class="dot"></span><span class="dot"></span>
+            </div>
+            <button id="recCueBtn" class="btn" style="height:26px; padding:0 8px;" title="Capture vocal peak">●</button>
+            <button id="simShoutBtn" class="btn icon" style="height:26px; width:26px;" title="Simulate cue shout">⚡</button>
+          </div>
+        </div>
+        <div id="kiaiStatus" class="mono muted" style="min-height:14px;"></div>
+      </div>
+    </main>
+
+    <!-- TAB 2: CONTROLS (Mini GameCube / D-Pad SVG Widgets) -->
+    <main id="tab-controls" class="hidden" style="display:flex; flex-direction:column; gap:12px;">
+      <div class="card">
         <div id="poseBindingsList" style="display:flex; flex-direction:column; gap:8px;"></div>
       </div>
       <div class="card">
-        <div class="row between" style="margin-bottom:10px;">
-          <strong>Transition Combos (Pose A → Pose B)</strong>
-          <button id="addTransitionBtn" class="btn">+ Add Transition Combo</button>
+        <div class="row" style="justify-content:space-between; margin-bottom:8px;">
+          <strong style="font-size:12px;">Combos (A → B)</strong>
+          <button id="addTransitionBtn" class="btn icon" title="Add combo">+</button>
         </div>
         <div id="transitionBindingsList" style="display:flex; flex-direction:column; gap:8px;"></div>
       </div>
-    </section>
-
-    <!-- TAB 4: TEST ARENA -->
-    <section id="tab-arena" class="hidden cols-2">
-      <div class="card" style="display:flex; flex-direction:column; gap:12px;">
-        <div class="row between">
-          <strong>Test Poses &amp; Combos</strong>
-          <div class="row">
-            <button id="comboFsmashBtn" class="btn primary">Guard → Jab</button>
-            <button id="comboUpbBtn" class="btn">Crouch → Uppercut</button>
-          </div>
-        </div>
-        <div id="arenaPosePads" class="grid grid-poses"></div>
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; padding-top:12px; border-top:1px solid var(--border);">
-          <div class="row" style="background:var(--background); border:1px solid var(--border); border-radius:10px; padding:10px;">
-            <svg id="arenaSvg" viewBox="0 0 120 140" width="76" height="88"></svg>
-            <div>
-              <div class="muted">Detected Pose</div>
-              <div id="arenaBestName" style="font-weight:700;">Neutral Stance</div>
-              <div id="arenaBestScore" class="mono" style="color:var(--success); font-size:12px;">100%</div>
-              <div id="arenaLatency" class="mono muted">0.04 ms</div>
-            </div>
-          </div>
-          <div style="background:var(--background); border:1px solid var(--border); border-radius:10px; padding:10px;">
-            <div class="muted" style="margin-bottom:6px; font-weight:600;">Controller Output</div>
-            <div id="controllerPad" class="row" style="gap:6px;"></div>
-          </div>
-        </div>
-      </div>
-      <div class="card">
-        <div class="row between" style="margin-bottom:8px;">
-          <strong>Input Event Log</strong>
-          <button id="clearLogBtn" class="btn" style="padding:2px 8px;">Clear</button>
-        </div>
-        <div id="eventLog" class="log"><span class="muted">Waiting for poses or transitions...</span></div>
-      </div>
-    </section>
+    </main>
   </div>
+
+  <!-- Collapsible Gear Drawer: all 1-year-forgotten knobs -->
+  <aside id="drawer" class="drawer hidden">
+    <div class="row" style="justify-content:space-between;">
+      <strong>Tuning</strong>
+      <button id="closeDrawerBtn" class="btn icon">✕</button>
+    </div>
+
+    <label>Enter Threshold <span id="enterVal" class="mono">84%</span>
+      <input id="editEnter" type="range" min="55" max="98" value="84" />
+    </label>
+    <label>Exit Threshold (Hysteresis) <span id="exitVal" class="mono">74%</span>
+      <input id="editExit" type="range" min="45" max="95" value="74" />
+    </label>
+    <label>Hold Debounce <span id="holdVal" class="mono">30ms</span>
+      <input id="editHold" type="range" min="0" max="180" step="5" value="30" />
+    </label>
+    <label style="flex-direction:row; align-items:center; justify-content:space-between;">
+      <span>One-Euro Filter</span>
+      <input id="oneEuroToggle" type="checkbox" checked />
+    </label>
+
+    <hr style="border:none; border-top:1px solid var(--line); width:100%;" />
+    <strong style="font-size:12px;">Camera Simulator</strong>
+    <label>Yaw Turn <span id="yawVal" class="mono">0°</span>
+      <input id="simYaw" type="range" min="-45" max="45" value="0" />
+    </label>
+    <label>Scale <span id="scaleVal" class="mono">1.0x</span>
+      <input id="simScale" type="range" min="45" max="150" value="100" />
+    </label>
+    <label>Noise <span id="noiseVal" class="mono">0%</span>
+      <input id="simNoise" type="range" min="0" max="40" value="0" />
+    </label>
+    <label style="flex-direction:row; align-items:center; justify-content:space-between;">
+      <span>Occlude legs (seated)</span>
+      <input id="simSeated" type="checkbox" />
+    </label>
+
+    <hr style="border:none; border-top:1px solid var(--line); width:100%;" />
+    <strong style="font-size:12px;">Mic Transient Gate</strong>
+    <label>RMS Onset <span id="onsetVal" class="mono">0.22</span>
+      <input id="onsetSlider" type="range" min="5" max="60" value="22" />
+    </label>
+    <label>Spectral Flux <span id="fluxVal" class="mono">0.04</span>
+      <input id="fluxSlider" type="range" min="1" max="20" value="4" />
+    </label>
+  </aside>
 
   <script type="module">
     import {
@@ -288,9 +223,10 @@
       VoiceCueEngine, SpeculativeCoordinator, startWebcamMediaPipe,
     } from "./js/engine.js";
 
-    const SMASH_BUTTONS = ["A","B","X","Y","L","R","Z","Up","Down","Left","Right","Taunt"];
-    const BTN_LABELS = { Up:"↑", Down:"↓", Left:"←", Right:"→" };
     const $ = (id) => document.getElementById(id);
+    const BTN_GLYPH = { Up:"↑", Down:"↓", Left:"←", Right:"→" };
+    const MODE_GLYPH = { tap:"•", hold:"▬", combo:"»" };
+    const MODES = ["tap", "hold", "combo"];
 
     function baseBody(o = {}) {
       const dx = o.sh_dx ?? 0, hy = o.hip_y ?? 0.54, sy = o.sh_y ?? 0.28;
@@ -306,42 +242,56 @@
       return out;
     }
 
+    function regionFromMask(m) {
+      if (m.arms && m.legs && m.torso) return "full_body";
+      if (m.arms && m.torso && !m.legs) return "upper_body";
+      if (m.arms && !m.legs) return "arms_only";
+      if (m.legs && !m.arms) return "legs_only";
+      return "torso_only";
+    }
+    function maskFromRegion(r) {
+      return {
+        torso: r !== "arms_only" && r !== "legs_only",
+        arms: r !== "legs_only" && r !== "torso_only",
+        legs: r === "full_body" || r === "legs_only",
+      };
+    }
+
     function defaultProfile() {
-      const mk = (id, name, raw, region, enter, exit, hold, color, desc) => ({
-        pose_id: id, name, region, enter_threshold: enter, exit_threshold: exit, hold_ms: hold,
-        min_visibility: 0.45, bone_blend: 0.65, color, description: desc, canonical: normalizeLandmarks(raw),
+      const mk = (id, name, raw, region, enter, exit, hold, color) => ({
+        pose_id:id, name, region, enter_threshold:enter, exit_threshold:exit, hold_ms:hold,
+        min_visibility:0.45, bone_blend:0.65, color, canonical:normalizeLandmarks(raw),
       });
       return {
         version: 2,
-        name: "Smash Starter Pack v2.1",
-        key_map: { A:"a",B:"b",X:"x",Y:"y",L:"l",R:"r",Z:"z",Up:"up",Down:"down",Left:"left",Right:"right",Taunt:"t" },
+        name: "Motion Smash",
         templates: [
-          mk("neutral","Neutral Stance",baseBody(),"full_body",0.88,0.78,50,"#94a3b8","Relaxed ready stance."),
-          mk("guard","High Guard",baseBody({l_elbow:[0.39,0.37,-0.08],l_wrist:[0.45,0.23,-0.14],r_elbow:[0.61,0.37,-0.08],r_wrist:[0.55,0.23,-0.14]}),"upper_body",0.84,0.74,30,"#38bdf8","Forearms up protecting face."),
-          mk("jab","Right Jab",baseBody({l_elbow:[0.39,0.36,-0.06],l_wrist:[0.44,0.25,-0.1],r_elbow:[0.62,0.28,-0.16],r_wrist:[0.65,0.27,-0.34]}),"upper_body",0.83,0.72,0,"#f97316","Straight right punch."),
-          mk("uppercut","Uppercut",baseBody({l_elbow:[0.38,0.36,-0.05],l_wrist:[0.43,0.26,-0.08],r_elbow:[0.61,0.21,-0.06],r_wrist:[0.58,0.06,-0.08]}),"upper_body",0.82,0.72,0,"#ef4444","Rising uppercut fist."),
-          mk("kick","High Kick",baseBody({l_elbow:[0.36,0.38,0],l_wrist:[0.3,0.3,-0.04],r_elbow:[0.64,0.38,0],r_wrist:[0.7,0.3,-0.04],r_knee:[0.69,0.5,-0.14],r_ankle:[0.82,0.45,-0.22]}),"full_body",0.80,0.70,20,"#eab308","Right leg snap kick."),
-          mk("crouch","Crouch",baseBody({hip_y:0.66,sh_y:0.42,l_elbow:[0.39,0.52,-0.05],l_wrist:[0.45,0.45,-0.09],r_elbow:[0.61,0.52,-0.05],r_wrist:[0.55,0.45,-0.09],l_knee:[0.39,0.77,-0.14],l_ankle:[0.44,0.91,0.02],r_knee:[0.61,0.77,-0.14],r_ankle:[0.56,0.91,0.02]}),"full_body",0.80,0.70,40,"#a855f7","Low squat."),
-          mk("dodge_left","Lean Left",baseBody({sh_dx:-0.1,l_elbow:[0.27,0.38,0],l_wrist:[0.25,0.49,0],r_elbow:[0.53,0.38,0],r_wrist:[0.51,0.49,0]}),"upper_body",0.84,0.74,30,"#22c55e","Torso lean left."),
-          mk("dodge_right","Lean Right",baseBody({sh_dx:0.1,l_elbow:[0.47,0.38,0],l_wrist:[0.49,0.49,0],r_elbow:[0.73,0.38,0],r_wrist:[0.75,0.49,0]}),"upper_body",0.84,0.74,30,"#14b8a6","Torso lean right."),
+          mk("neutral","Neutral",baseBody(),"full_body",0.88,0.78,50,"#94a3b8"),
+          mk("guard","Guard",baseBody({l_elbow:[0.39,0.37,-0.08],l_wrist:[0.45,0.23,-0.14],r_elbow:[0.61,0.37,-0.08],r_wrist:[0.55,0.23,-0.14]}),"upper_body",0.84,0.74,30,"#38bdf8"),
+          mk("jab","Jab",baseBody({l_elbow:[0.39,0.36,-0.06],l_wrist:[0.44,0.25,-0.1],r_elbow:[0.62,0.28,-0.16],r_wrist:[0.65,0.27,-0.34]}),"upper_body",0.83,0.72,0,"#f97316"),
+          mk("uppercut","Uppercut",baseBody({l_elbow:[0.38,0.36,-0.05],l_wrist:[0.43,0.26,-0.08],r_elbow:[0.61,0.21,-0.06],r_wrist:[0.58,0.06,-0.08]}),"upper_body",0.82,0.72,0,"#ef4444"),
+          mk("kick","Kick",baseBody({l_elbow:[0.36,0.38,0],l_wrist:[0.3,0.3,-0.04],r_elbow:[0.64,0.38,0],r_wrist:[0.7,0.3,-0.04],r_knee:[0.69,0.5,-0.14],r_ankle:[0.82,0.45,-0.22]}),"full_body",0.80,0.70,20,"#eab308"),
+          mk("crouch","Crouch",baseBody({hip_y:0.66,sh_y:0.42,l_elbow:[0.39,0.52,-0.05],l_wrist:[0.45,0.45,-0.09],r_elbow:[0.61,0.52,-0.05],r_wrist:[0.55,0.45,-0.09],l_knee:[0.39,0.77,-0.14],l_ankle:[0.44,0.91,0.02],r_knee:[0.61,0.77,-0.14],r_ankle:[0.56,0.91,0.02]}),"full_body",0.80,0.70,40,"#a855f7"),
+          mk("dodge_left","Left",baseBody({sh_dx:-0.1,l_elbow:[0.27,0.38,0],l_wrist:[0.25,0.49,0],r_elbow:[0.53,0.38,0],r_wrist:[0.51,0.49,0]}),"upper_body",0.84,0.74,30,"#22c55e"),
+          mk("dodge_right","Right",baseBody({sh_dx:0.1,l_elbow:[0.47,0.38,0],l_wrist:[0.49,0.49,0],r_elbow:[0.73,0.38,0],r_wrist:[0.75,0.49,0]}),"upper_body",0.84,0.74,30,"#14b8a6"),
         ],
         transitions: [
-          { transition_id:"guard_to_jab", name:"Guard → Jab", from_pose_id:"guard", to_pose_id:"jab", max_window_ms:420, cooldown_ms:260 },
-          { transition_id:"crouch_to_uppercut", name:"Crouch → Uppercut", from_pose_id:"crouch", to_pose_id:"uppercut", max_window_ms:550, cooldown_ms:320 },
+          { transition_id:"guard_to_jab", name:"F-Smash", from_pose_id:"guard", to_pose_id:"jab", max_window_ms:420, cooldown_ms:260 },
+          { transition_id:"crouch_to_uppercut", name:"Up+B", from_pose_id:"crouch", to_pose_id:"uppercut", max_window_ms:550, cooldown_ms:320 },
         ],
         bindings: [
-          { binding_id:"b_guard", trigger_type:"pose", trigger_id:"guard", buttons:["L"], mode:"hold", cooldown_ms:120, tap_duration_ms:55, priority:1, label:"Shield", consume_pose:false },
-          { binding_id:"b_jab", trigger_type:"pose", trigger_id:"jab", buttons:["A"], mode:"tap", cooldown_ms:140, tap_duration_ms:55, priority:1, label:"Jab", consume_pose:false },
-          { binding_id:"b_uppercut", trigger_type:"pose", trigger_id:"uppercut", buttons:["X"], mode:"tap", cooldown_ms:180, tap_duration_ms:55, priority:1, label:"Jump", consume_pose:false },
-          { binding_id:"b_kick", trigger_type:"pose", trigger_id:"kick", buttons:["B"], mode:"tap", cooldown_ms:200, tap_duration_ms:55, priority:1, label:"Special", consume_pose:false },
-          { binding_id:"b_crouch", trigger_type:"pose", trigger_id:"crouch", buttons:["Down"], mode:"hold", cooldown_ms:120, tap_duration_ms:55, priority:1, label:"Crouch", consume_pose:false },
-          { binding_id:"b_left", trigger_type:"pose", trigger_id:"dodge_left", buttons:["Left"], mode:"hold", cooldown_ms:120, tap_duration_ms:55, priority:1, label:"Move Left", consume_pose:false },
-          { binding_id:"b_right", trigger_type:"pose", trigger_id:"dodge_right", buttons:["Right"], mode:"hold", cooldown_ms:120, tap_duration_ms:55, priority:1, label:"Move Right", consume_pose:false },
-          { binding_id:"b_fsmash", trigger_type:"transition", trigger_id:"guard_to_jab", buttons:["Right","A"], mode:"combo", cooldown_ms:260, tap_duration_ms:80, priority:10, label:"Forward Smash", consume_pose:true },
-          { binding_id:"b_upb", trigger_type:"transition", trigger_id:"crouch_to_uppercut", buttons:["Up","B"], mode:"combo", cooldown_ms:320, tap_duration_ms:90, priority:10, label:"Up Special", consume_pose:true },
+          { binding_id:"b_guard", trigger_type:"pose", trigger_id:"guard", buttons:["L"], mode:"hold", cooldown_ms:120, priority:1, consume_pose:false },
+          { binding_id:"b_jab", trigger_type:"pose", trigger_id:"jab", buttons:["A"], mode:"tap", cooldown_ms:140, priority:1, consume_pose:false },
+          { binding_id:"b_uppercut", trigger_type:"pose", trigger_id:"uppercut", buttons:["X"], mode:"tap", cooldown_ms:180, priority:1, consume_pose:false },
+          { binding_id:"b_kick", trigger_type:"pose", trigger_id:"kick", buttons:["B"], mode:"tap", cooldown_ms:200, priority:1, consume_pose:false },
+          { binding_id:"b_crouch", trigger_type:"pose", trigger_id:"crouch", buttons:["Down"], mode:"hold", cooldown_ms:120, priority:1, consume_pose:false },
+          { binding_id:"b_left", trigger_type:"pose", trigger_id:"dodge_left", buttons:["Left"], mode:"hold", cooldown_ms:120, priority:1, consume_pose:false },
+          { binding_id:"b_right", trigger_type:"pose", trigger_id:"dodge_right", buttons:["Right"], mode:"hold", cooldown_ms:120, priority:1, consume_pose:false },
+          { binding_id:"b_fsmash", trigger_type:"transition", trigger_id:"guard_to_jab", buttons:["Right","A"], mode:"combo", cooldown_ms:260, priority:10, consume_pose:true },
+          { binding_id:"b_upb", trigger_type:"transition", trigger_id:"crouch_to_uppercut", buttons:["Up","B"], mode:"combo", cooldown_ms:320, priority:10, consume_pose:true },
         ],
         voice_cues: [
-          { cue_id:"ai_ai", label:"AI!", signature: normalizeEnvelope([0.1,0.3,0.7,0.9,0.8,0.6,0.4,0.3,0.2,0.15,0.1,0.1,0.08,0.05,0.03,0.02]), threshold: 0.85 },
+          { cue_id:"ai_ai", label:"AI!", signature:normalizeEnvelope([0.1,0.3,0.7,0.9,0.8,0.6,0.4,0.3,0.2,0.15,0.1,0.1,0.08,0.05,0.03,0.02]), threshold:0.85 },
         ],
         voice_links: [
           { link_id:"kiai_kick", cue_id:"ai_ai", pose_id:"kick", commit_window_ms:650, trust:0.75, decouple_threshold:0.30, trust_gain:0.12, fakeout_penalty:0.25, cancel_penalty:0.08, spam_cooldown_ms:550, recouple_streak_required:2, decoupled:false, confirmed_count:0, fakeout_count:0, cancel_count:0, recouple_streak:0, last_triggered_ms:null },
@@ -350,43 +300,61 @@
     }
 
     let profile = defaultProfile();
-    let selectedPoseId = "jab";
-    let simHistory = [];
-    let activeButtons = new Set();
+    let selectedPoseId = "kick";
     let stopWebcam = null;
     let latestLiveCanonical = null;
     const micEngine = new VoiceCueEngine(16);
     let latestNormBands = new Array(16).fill(0);
-    let pendingCueSamples = [];
+    let pendingSamples = [];
     const specCoord = new SpeculativeCoordinator(profile.voice_links);
 
     const getPose = (id) => profile.templates.find((t) => t.pose_id === id) || profile.templates[0];
+    const fmtBtns = (arr) => arr && arr.length ? arr.map((b) => BTN_GLYPH[b] || b).join("+") : "—";
 
-    function renderSkeleton(svg, canonical, color, boneScores = null) {
+    // Build mini spectrum strip
+    $("specStrip").innerHTML = Array.from({ length: 12 }, () => `<div class="spec-bar" style="height:2px"></div>`).join("");
+    const specBars = Array.from($("specStrip").children);
+
+    function renderSkeleton(svg, canonical, color, boneScores = null, interactiveMask = null) {
       const xy = (p) => [60 + p[0] * 36, 72 + p[1] * 36];
-      const out = [];
-      for (const [n, a, b] of BONES) {
+      const groups = { torso: [], arms: [], legs: [] };
+      for (const [name, a, b, reg] of BONES) {
         if ((canonical.visibility[a] ?? 0) < 0.45 || (canonical.visibility[b] ?? 0) < 0.45) continue;
         const [x1, y1] = xy(canonical.points[a]), [x2, y2] = xy(canonical.points[b]);
-        let st = color || "var(--primary)";
-        if (boneScores && boneScores[n] !== undefined) {
-          const s = boneScores[n];
-          st = s >= 0.88 ? "var(--success)" : s >= 0.72 ? "var(--warning)" : "var(--error)";
+        let st = color || "var(--accent)";
+        if (boneScores && boneScores[name] !== undefined) {
+          const s = boneScores[name];
+          st = s >= 0.88 ? "var(--ok)" : s >= 0.72 ? "var(--warn)" : "var(--bad)";
         }
-        out.push(`<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${st}" stroke-width="4" stroke-linecap="round"/>`);
+        groups[reg].push(`<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${st}" stroke-width="5" stroke-linecap="round"/>`);
       }
-      if ((canonical.visibility[NOSE] ?? 0) >= 0.45) {
-        const [nx, ny] = xy(canonical.points[NOSE]);
-        out.push(`<circle cx="${nx.toFixed(1)}" cy="${ny.toFixed(1)}" r="9" fill="none" stroke="${color || 'var(--foreground)'}" stroke-width="3"/>`);
+      const head = (canonical.visibility[NOSE] ?? 0) >= 0.45
+        ? (() => { const [nx, ny] = xy(canonical.points[NOSE]); return `<circle cx="${nx.toFixed(1)}" cy="${ny.toFixed(1)}" r="9" fill="none" stroke="${color||'var(--fg)'}" stroke-width="3"/>`; })()
+        : "";
+      if (interactiveMask) {
+        svg.innerHTML =
+          `<g class="zone ${interactiveMask.legs ? "" : "off"}" data-zone="legs">${groups.legs.join("")}</g>` +
+          `<g class="zone ${interactiveMask.torso ? "" : "off"}" data-zone="torso">${groups.torso.join("")}${head}</g>` +
+          `<g class="zone ${interactiveMask.arms ? "" : "off"}" data-zone="arms">${groups.arms.join("")}</g>`;
+        svg.querySelectorAll(".zone").forEach((g) => {
+          g.onclick = () => {
+            const t = getPose(selectedPoseId);
+            const m = maskFromRegion(t.region);
+            m[g.dataset.zone] = !m[g.dataset.zone];
+            t.region = regionFromMask(m);
+            renderInspector();
+          };
+        });
+      } else {
+        svg.innerHTML = groups.legs.join("") + groups.torso.join("") + groups.arms.join("") + head;
       }
-      svg.innerHTML = out.join("");
     }
 
     function perturb(t) {
       const yaw = Number($("simYaw").value), scale = Number($("simScale").value) / 100, noise = Number($("simNoise").value) / 100, seated = $("simSeated").checked;
-      $("yawVal").textContent = `${yaw}°`; $("scaleVal").textContent = `${scale.toFixed(2)}x`; $("noiseVal").textContent = `${Math.round(noise * 100)}%`;
+      $("yawVal").textContent = `${yaw}°`; $("scaleVal").textContent = `${scale.toFixed(2)}x`; $("noiseVal").textContent = `${Math.round(noise*100)}%`;
       const rad = yaw * Math.PI / 180, c = Math.cos(rad), s = Math.sin(rad);
-      const lms = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, z: 0, visibility: 0 }));
+      const lms = Array.from({ length: 33 }, () => ({ x:0.5, y:0.5, z:0, visibility:0 }));
       for (const id of LM_IDS) {
         const p = t.canonical.points[id]; if (!p) continue;
         const dx = noise ? Math.sin(id * 3.1) * noise * 0.45 : 0, dy = noise ? Math.cos(id * 2.3) * noise * 0.45 : 0;
@@ -396,323 +364,302 @@
       return normalizeLandmarks(lms, true, 0.45);
     }
 
-    function renderPoseGrid() {
-      $("poseGrid").innerHTML = "";
+    function renderGrid() {
+      const grid = $("poseGrid");
+      grid.innerHTML = "";
       for (const t of profile.templates) {
         const b = profile.bindings.find((x) => x.trigger_type === "pose" && x.trigger_id === t.pose_id);
-        const card = document.createElement("button");
-        card.className = `pose-card ${t.pose_id === selectedPoseId ? "active" : ""}`;
-        card.innerHTML = `<svg viewBox="0 0 120 140" width="72" height="84"></svg><span style="font-size:12px;font-weight:600;margin-top:4px;">${t.name}</span><span class="mono muted">${b && b.buttons.length ? b.buttons.map((k) => BTN_LABELS[k] || k).join("+") : "Unbound"}</span>`;
-        renderSkeleton(card.querySelector("svg"), t.canonical, t.color);
-        card.onclick = () => { selectedPoseId = t.pose_id; renderPoseGrid(); renderInspector(); };
-        $("poseGrid").appendChild(card);
+        const lk = profile.voice_links.find((l) => l.pose_id === t.pose_id);
+        const el = document.createElement("button");
+        el.className = `pose-tile ${t.pose_id === selectedPoseId ? "active" : ""}`;
+        el.innerHTML = `${lk ? `<span class="badge" title="Voice cue linked">🎤</span>` : ""}<svg viewBox="0 0 120 140" width="66" height="76"></svg><span style="font-size:12px;font-weight:600;">${t.name}</span><span class="mono muted" style="font-size:11px;">${fmtBtns(b?.buttons)}</span>`;
+        renderSkeleton(el.querySelector("svg"), t.canonical, t.color);
+        el.onclick = () => { selectedPoseId = t.pose_id; renderGrid(); renderInspector(); };
+        grid.appendChild(el);
       }
-      $("cuePoseSelect").innerHTML = profile.templates.map((t) => `<option value="${t.pose_id}">${t.name}</option>`).join("");
+      const add = document.createElement("button");
+      add.className = "pose-tile";
+      add.innerHTML = `<span class="add">+</span>`;
+      add.title = "Save current pose";
+      add.onclick = () => {
+        const base = getPose(selectedPoseId), id = `p_${Date.now().toString(36)}`;
+        profile.templates.push({ pose_id:id, name:`Pose ${profile.templates.length+1}`, region:base.region, enter_threshold:base.enter_threshold, exit_threshold:base.exit_threshold, hold_ms:base.hold_ms, min_visibility:0.45, bone_blend:0.65, color:"#ec4899", canonical: latestLiveCanonical || perturb(base) });
+        selectedPoseId = id; renderGrid(); renderInspector();
+      };
+      grid.appendChild(add);
     }
 
     function renderInspector(overrideLive = null) {
       const t = getPose(selectedPoseId); if (!t) return;
-      $("inspectorTitle").textContent = t.name; $("inspectorDesc").textContent = t.description || "Locked reference pose.";
-      $("editName").value = t.name; $("editRegion").value = t.region;
-      $("editEnter").value = Math.round(t.enter_threshold * 100); $("editExit").value = Math.round(t.exit_threshold * 100); $("editHold").value = Math.round(t.hold_ms);
-      $("enterVal").textContent = `${Math.round(t.enter_threshold * 100)}%`; $("exitVal").textContent = `${Math.round(t.exit_threshold * 100)}%`; $("holdVal").textContent = `${Math.round(t.hold_ms)}ms`;
-      $("enterMarker").style.left = `${t.enter_threshold * 100}%`; $("exitMarker").style.left = `${t.exit_threshold * 100}%`;
+      $("editName").value = t.name;
+      $("editEnter").value = Math.round(t.enter_threshold * 100);
+      $("editExit").value = Math.round(t.exit_threshold * 100);
+      $("editHold").value = Math.round(t.hold_ms);
+      $("enterVal").textContent = `${Math.round(t.enter_threshold * 100)}%`;
+      $("exitVal").textContent = `${Math.round(t.exit_threshold * 100)}%`;
+      $("holdVal").textContent = `${Math.round(t.hold_ms)}ms`;
+      $("enterTick").style.left = `${t.enter_threshold * 100}%`;
+      $("exitTick").style.left = `${t.exit_threshold * 100}%`;
+
       const t0 = performance.now();
       const live = overrideLive || perturb(t);
       const res = computeSimilarity(live, t.canonical, t.region, t.min_visibility, t.bone_blend);
       const ms = performance.now() - t0;
-      renderSkeleton($("inspectorSvg"), live, t.color, res.bone_scores);
+
+      renderSkeleton($("inspectorSvg"), live, t.color, res.bone_scores, maskFromRegion(t.region));
       const pct = Math.round(res.score * 100);
-      $("matchScoreText").textContent = `${pct}%`; $("matchScoreBar").style.width = `${pct}%`;
-      $("matchScoreBar").style.background = res.score >= t.enter_threshold ? "var(--success)" : res.score >= t.exit_threshold ? "var(--warning)" : "var(--error)";
-      $("matchStateBadge").textContent = res.score >= t.enter_threshold ? "LOCKED IN ✓" : res.score >= t.exit_threshold ? "HYSTERESIS HOLD" : "BELOW";
-      $("matchStateBadge").style.color = $("matchScoreBar").style.background;
-      $("matchLatencyText").textContent = `${ms.toFixed(3)} ms`;
-      $("boneScoreText").textContent = `${Math.round(res.bone_score * 100)}%`;
-      $("angleScoreText").textContent = `${Math.round(res.angle_score * 100)}%`;
+      $("matchPct").textContent = `${pct}%`;
+      $("matchLat").textContent = `${ms.toFixed(2)}ms`;
+      $("matchFill").style.width = `${pct}%`;
+      const col = res.score >= t.enter_threshold ? "var(--ok)" : res.score >= t.exit_threshold ? "var(--warn)" : "var(--bad)";
+      $("matchFill").style.background = col;
+      $("matchState").textContent = res.score >= t.enter_threshold ? "MATCHED" : res.score >= t.exit_threshold ? "HOLD" : "—";
+      $("matchState").style.color = col;
+
+      // Update inline Kiai cue pill for this pose
+      const lk = profile.voice_links.find((l) => l.pose_id === t.pose_id);
+      const cue = lk ? profile.voice_cues.find((c) => c.cue_id === lk.cue_id) : null;
+      $("kiaiLabel").textContent = cue ? `"${cue.label}"` : "No cue";
+      const dots = Array.from($("kiaiDots").children);
+      dots.forEach((d, i) => {
+        d.className = "dot";
+        if (pendingSamples.length > 0 && i < pendingSamples.length) d.classList.add("filled");
+        else if (lk && !lk.decoupled) d.classList.add("ok");
+        else if (lk && lk.decoupled) d.classList.add("bad");
+      });
+      if (lk) {
+        $("kiaiStatus").textContent = lk.decoupled
+          ? `DECOUPLED (follow through ${lk.recouple_streak_required}× to relink)`
+          : `Trust ${Math.round(lk.trust * 100)}% • ${lk.confirmed_count} ok / ${lk.fakeout_count} fakeout`;
+      } else {
+        $("kiaiStatus").textContent = "";
+      }
     }
 
-    // ---- Live Webcam MediaPipe ----
+    // ---- Mini GameCube / D-Pad SVG Controller Widget ----
+    function buildControllerPad(binding, onChange) {
+      const wrap = document.createElement("div");
+      wrap.className = "gc-pad";
+      const isOn = (k) => binding.buttons.includes(k) ? "on" : "";
+      const btn = (k, inner) => `<g class="gc-btn ${isOn(k)}" data-k="${k}">${inner}</g>`;
+      wrap.innerHTML = `
+        <svg viewBox="0 0 186 58" width="186" height="58">
+          <!-- D-Pad Cross -->
+          ${btn("Up", `<rect x="20" y="3" width="16" height="17" rx="3"/><text x="28" y="12">↑</text>`)}
+          ${btn("Down", `<rect x="20" y="36" width="16" height="17" rx="3"/><text x="28" y="45">↓</text>`)}
+          ${btn("Left", `<rect x="3" y="20" width="17" height="16" rx="3"/><text x="11" y="28">←</text>`)}
+          ${btn("Right", `<rect x="36" y="20" width="17" height="16" rx="3"/><text x="44" y="28">→</text>`)}
+          <rect x="20" y="20" width="16" height="16" fill="#0b0f19" stroke="none"/>
+          <!-- Shoulders L / R / Z -->
+          ${btn("L", `<rect x="64" y="6" width="24" height="16" rx="6"/><text x="76" y="14">L</text>`)}
+          ${btn("Z", `<rect x="92" y="6" width="20" height="16" rx="5"/><text x="102" y="14">Z</text>`)}
+          ${btn("R", `<rect x="116" y="6" width="24" height="16" rx="6"/><text x="128" y="14">R</text>`)}
+          <!-- Face Diamond A / B / X / Y -->
+          ${btn("B", `<circle cx="76" cy="40" r="11"/><text x="76" y="40">B</text>`)}
+          ${btn("A", `<circle cx="104" cy="39" r="13"/><text x="104" y="39">A</text>`)}
+          ${btn("X", `<rect x="122" y="27" width="18" height="14" rx="6"/><text x="131" y="34">X</text>`)}
+          ${btn("Y", `<rect x="144" y="27" width="18" height="14" rx="6"/><text x="153" y="34">Y</text>`)}
+          ${btn("Taunt", `<rect x="166" y="27" width="16" height="14" rx="4"/><text x="174" y="34">T</text>`)}
+        </svg>
+      `;
+      wrap.querySelectorAll(".gc-btn").forEach((g) => {
+        g.onclick = () => {
+          const k = g.dataset.k;
+          binding.buttons = binding.buttons.includes(k) ? binding.buttons.filter((x) => x !== k) : [...binding.buttons, k];
+          onChange();
+        };
+      });
+      return wrap;
+    }
+
+    function renderControls() {
+      const pList = $("poseBindingsList");
+      pList.innerHTML = "";
+      for (const t of profile.templates) {
+        let b = profile.bindings.find((x) => x.trigger_type === "pose" && x.trigger_id === t.pose_id);
+        if (!b) { b = { binding_id:`b_${t.pose_id}`, trigger_type:"pose", trigger_id:t.pose_id, buttons:[], mode:"tap", cooldown_ms:140, priority:1, consume_pose:false }; profile.bindings.push(b); }
+        const row = document.createElement("div");
+        row.className = "bind-row";
+        row.innerHTML = `<div class="row" style="min-width:96px;"><svg viewBox="0 0 120 140" width="28" height="32"></svg><strong style="font-size:12px;">${t.name}</strong></div><div class="pad"></div><button class="btn icon mode-btn" title="Mode: ${b.mode}">${MODE_GLYPH[b.mode]}</button>`;
+        renderSkeleton(row.querySelector("svg"), t.canonical, t.color);
+        row.querySelector(".pad").appendChild(buildControllerPad(b, () => { renderControls(); renderGrid(); }));
+        row.querySelector(".mode-btn").onclick = () => { b.mode = MODES[(MODES.indexOf(b.mode) + 1) % MODES.length]; renderControls(); };
+        pList.appendChild(row);
+      }
+
+      const tList = $("transitionBindingsList");
+      tList.innerHTML = "";
+      for (const tr of profile.transitions) {
+        let b = profile.bindings.find((x) => x.trigger_type === "transition" && x.trigger_id === tr.transition_id);
+        if (!b) { b = { binding_id:`b_${tr.transition_id}`, trigger_type:"transition", trigger_id:tr.transition_id, buttons:["Right","A"], mode:"combo", cooldown_ms:250, priority:10, consume_pose:true }; profile.bindings.push(b); }
+        const opts = (sel) => profile.templates.map((p) => `<option value="${p.pose_id}" ${p.pose_id===sel?"selected":""}>${p.name}</option>`).join("");
+        const row = document.createElement("div");
+        row.className = "bind-row";
+        row.innerHTML = `<div class="row" style="gap:4px;"><select class="fs">${opts(tr.from_pose_id)}</select><span style="color:var(--accent)">→</span><select class="ts">${opts(tr.to_pose_id)}</select></div><div class="pad"></div><button class="btn icon danger rm" title="Remove">✕</button>`;
+        row.querySelector(".fs").onchange = (e) => tr.from_pose_id = e.target.value;
+        row.querySelector(".ts").onchange = (e) => tr.to_pose_id = e.target.value;
+        row.querySelector(".rm").onclick = () => { profile.transitions = profile.transitions.filter((x) => x.transition_id !== tr.transition_id); renderControls(); };
+        row.querySelector(".pad").appendChild(buildControllerPad(b, renderControls));
+        tList.appendChild(row);
+      }
+    }
+
+    // ---- Events ----
+    document.querySelectorAll(".tab-btn").forEach((btn) => btn.onclick = () => {
+      document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("primary"));
+      btn.classList.add("primary");
+      const show = btn.dataset.tab;
+      $("tab-poses").classList.toggle("hidden", show !== "poses");
+      $("tab-controls").classList.toggle("hidden", show !== "controls");
+      if (show === "controls") renderControls();
+    });
+
+    $("gearBtn").onclick = () => $("drawer").classList.toggle("hidden");
+    $("closeDrawerBtn").onclick = () => $("drawer").classList.add("hidden");
+    $("editName").oninput = (e) => { getPose(selectedPoseId).name = e.target.value; renderGrid(); };
+    $("editEnter").oninput = (e) => { getPose(selectedPoseId).enter_threshold = Number(e.target.value) / 100; renderInspector(); };
+    $("editExit").oninput = (e) => { const t = getPose(selectedPoseId); t.exit_threshold = Math.min(t.enter_threshold - 0.02, Number(e.target.value) / 100); renderInspector(); };
+    $("editHold").oninput = (e) => { getPose(selectedPoseId).hold_ms = Number(e.target.value); renderInspector(); };
+    ["simYaw","simScale","simNoise","simSeated"].forEach((id) => $(id).oninput = () => renderInspector());
+    $("onsetSlider").oninput = (e) => { const v = Number(e.target.value) / 100; micEngine.onsetThreshold = v; $("onsetVal").textContent = v.toFixed(2); };
+    $("fluxSlider").oninput = (e) => { const v = Number(e.target.value) / 100; micEngine.fluxThreshold = v; $("fluxVal").textContent = v.toFixed(2); };
+
+    $("deletePoseBtn").onclick = () => {
+      if (profile.templates.length <= 1) return;
+      profile.templates = profile.templates.filter((t) => t.pose_id !== selectedPoseId);
+      selectedPoseId = profile.templates[0].pose_id;
+      renderGrid(); renderInspector();
+    };
+
+    $("addTransitionBtn").onclick = () => {
+      const a = profile.templates[0]?.pose_id, b = profile.templates[1]?.pose_id || a, tid = `tr_${Date.now().toString(36)}`;
+      profile.transitions.push({ transition_id:tid, name:"Combo", from_pose_id:a, to_pose_id:b, max_window_ms:450, cooldown_ms:250 });
+      profile.bindings.push({ binding_id:`b_${tid}`, trigger_type:"transition", trigger_id:tid, buttons:["Right","A"], mode:"combo", cooldown_ms:250, priority:10, consume_pose:true });
+      renderControls();
+    };
+
+    // Live Webcam
     $("camToggleBtn").onclick = async () => {
       if (stopWebcam) {
         stopWebcam(); stopWebcam = null; latestLiveCanonical = null;
-        $("camPanel").classList.add("hidden");
-        $("camToggleBtn").textContent = "Enable Live Webcam";
-        $("camStatus").textContent = "Webcam stopped — back in simulator mode.";
+        $("webcamVideo").classList.add("hidden");
+        $("captureBtn").classList.add("hidden");
+        $("camToggleBtn").classList.remove("live");
         return;
       }
-      $("camStatus").textContent = "Loading webcam + MediaPipe Pose Lite...";
       try {
         stopWebcam = await startWebcamMediaPipe(
           $("webcamVideo"),
-          ({ landmarks, mpMs, filterMs }) => {
-            const t0 = performance.now();
+          ({ landmarks }) => {
             latestLiveCanonical = normalizeLandmarks(landmarks, true, 0.45);
             renderInspector(latestLiveCanonical);
-            const matchMs = performance.now() - t0;
-            $("liveMpMs").textContent = mpMs.toFixed(1);
-            $("liveFilterMs").textContent = filterMs.toFixed(2);
-            $("liveMatchMs").textContent = matchMs.toFixed(2);
           },
           { useOneEuro: $("oneEuroToggle").checked }
         );
-        $("camPanel").classList.remove("hidden");
-        $("camToggleBtn").textContent = "Stop Webcam";
-        $("camStatus").textContent = "Live! Strike a pose and watch the match bar & latency.";
+        $("webcamVideo").classList.remove("hidden");
+        $("captureBtn").classList.remove("hidden");
+        $("camToggleBtn").classList.add("live");
       } catch (err) {
-        $("camStatus").textContent = `Could not start webcam: ${err.message}`;
+        $("matchState").textContent = err.message;
+        $("matchState").style.color = "var(--bad)";
       }
     };
 
-    $("captureCountdownBtn").onclick = () => {
+    $("captureBtn").onclick = () => {
       let n = 3;
-      $("countdownText").textContent = `${n}...`;
+      $("captureBtn").textContent = n;
       const iv = setInterval(() => {
         n--;
-        if (n > 0) { $("countdownText").textContent = `${n}...`; return; }
+        if (n > 0) { $("captureBtn").textContent = n; return; }
         clearInterval(iv);
-        $("countdownText").textContent = "LOCKED!";
+        $("captureBtn").textContent = "●";
         if (latestLiveCanonical) {
-          const id = `cam_${Date.now().toString(36)}`;
-          profile.templates.push({ pose_id:id, name:`Cam Pose ${profile.templates.length+1}`, region:"upper_body", enter_threshold:0.84, exit_threshold:0.74, hold_ms:25, min_visibility:0.45, bone_blend:0.65, color:"#ec4899", description:"Captured live from webcam.", canonical: latestLiveCanonical });
-          selectedPoseId = id; renderPoseGrid(); renderInspector(latestLiveCanonical);
+          getPose(selectedPoseId).canonical = latestLiveCanonical;
+          renderGrid(); renderInspector(latestLiveCanonical);
         }
-        setTimeout(() => { $("countdownText").textContent = ""; }, 1200);
-      }, 900);
+      }, 800);
     };
 
-    // ---- Voice Kiai Lab ----
-    const spectrumEl = $("spectrumBars");
-    spectrumEl.innerHTML = Array.from({ length: 16 }, () => `<div class="spec-bar" style="height:4px;"></div>`).join("");
-    const specBars = Array.from(spectrumEl.children);
-
-    function logVoice(msg, kind) {
-      const log = $("voiceLog");
-      if (log.textContent.startsWith("Click")) log.innerHTML = "";
-      const colors = { PREWARM:"#38bdf8", COMMIT_CONFIRMED:"#22c55e", CANCELLED_BY_POSE:"#f59e0b", FAKEOUT_PENALTY:"#ef4444", LINK_DECOUPLED:"#ef4444", LINK_RECOUPLED:"#22c55e", BLOCKED_DECOUPLED:"#64748b", BLOCKED_COOLDOWN:"#64748b" };
-      const d = document.createElement("div");
-      d.style.cssText = "padding:4px 0; border-bottom:1px solid var(--border);";
-      d.innerHTML = `<span style="background:${colors[kind]||"#94a3b8"};color:#000;padding:1px 5px;border-radius:4px;font-weight:700;margin-right:6px;">${kind}</span>${msg}`;
-      log.prepend(d);
-    }
-
-    function renderVoiceLinks() {
-      $("voiceLinksList").innerHTML = "";
-      for (const lk of profile.voice_links) {
-        const cue = profile.voice_cues.find((c) => c.cue_id === lk.cue_id);
-        const pct = Math.round(lk.trust * 100);
-        const div = document.createElement("div");
-        div.style.cssText = "padding:8px; border-radius:8px; border:1px solid var(--border); background:var(--card); font-size:12px;";
-        div.innerHTML = `
-          <div class="row between">
-            <strong>"${cue?.label || lk.cue_id}" → ${lk.pose_id}</strong>
-            <span class="mono" style="color:${lk.decoupled ? "var(--error)" : "var(--success)"}">${lk.decoupled ? "DECOUPLED" : `TRUST ${pct}%`}</span>
-          </div>
-          <div class="bar-bg"><div class="bar-fill" style="width:${pct}%; background:${lk.decoupled ? "var(--error)" : lk.trust >= 0.6 ? "var(--success)" : "var(--warning)"};"></div></div>
-          <div class="muted" style="margin-top:4px;">confirmed: ${lk.confirmed_count} • fakeouts: ${lk.fakeout_count} • cancels: ${lk.cancel_count} • window: ${lk.commit_window_ms}ms</div>
-        `;
-        $("voiceLinksList").appendChild(div);
-      }
-    }
-
-    $("micToggleBtn").onclick = async () => {
+    // Inline Mic Kiai
+    $("micBtn").onclick = async () => {
       if (micEngine.running) {
         micEngine.stop();
-        $("micToggleBtn").textContent = "Enable Mic";
-        $("micStatus").textContent = "Mic stopped.";
+        $("micBtn").classList.remove("live");
         return;
       }
       try {
-        await micEngine.start(({ rawBands, normBands, rms, flux, crestDb, highRatio, isTransientOnset, ts }) => {
+        await micEngine.start(({ rawBands, normBands, isTransientOnset, ts }) => {
           latestNormBands = normBands;
-          $("micRms").textContent = rms.toFixed(2);
-          $("micFlux").textContent = flux.toFixed(3);
-          $("micCrest").textContent = `${crestDb.toFixed(1)}dB`;
-          $("micHigh").textContent = `${Math.round(highRatio * 100)}%`;
-          rawBands.forEach((v, i) => { specBars[i].style.height = `${Math.max(4, Math.min(60, Math.round(v * 64)))}px`; });
+          $("specStrip").classList.toggle("hot", isTransientOnset);
+          specBars.forEach((el, i) => el.style.height = `${Math.max(2, Math.min(22, Math.round((rawBands[i] || 0) * 24)))}px`);
           if (isTransientOnset) {
             for (const cue of profile.voice_cues) {
-              const score = cosineSim(normBands, cue.signature);
-              if (score >= cue.threshold) {
+              if (cosineSim(normBands, cue.signature) >= cue.threshold) {
                 const last = micEngine.lastTriggerMs.get(cue.cue_id) || 0;
                 if (ts - last >= 450) {
                   micEngine.lastTriggerMs.set(cue.cue_id, ts);
                   const evs = specCoord.onVoiceCue(cue.cue_id, ts);
-                  evs.forEach((e) => logVoice(`${cue.label} (${Math.round(score*100)}% | flux ${flux.toFixed(2)} | crest ${crestDb.toFixed(1)}dB) — ${e.detail}`, e.kind));
-                  renderVoiceLinks();
+                  if (evs.length) $("kiaiStatus").textContent = `${evs[0].kind}: ${evs[0].detail}`;
+                  renderInspector();
                 }
               }
             }
           }
         });
-        $("micToggleBtn").textContent = "Stop Mic";
-        $("micStatus").textContent = "Live mic active! Speak your registered cue.";
+        $("micBtn").classList.add("live");
       } catch (err) {
-        $("micStatus").textContent = `Mic error: ${err.message}`;
+        $("kiaiStatus").textContent = err.message;
       }
     };
 
-    $("onsetSlider").oninput = (e) => {
-      const v = Number(e.target.value) / 100;
-      micEngine.onsetThreshold = v;
-      $("onsetVal").textContent = v.toFixed(2);
-    };
-
-    $("recordCueBtn").onclick = () => {
-      const sample = latestNormBands.some((x) => x > 0) ? latestNormBands : normalizeEnvelope(Array.from({ length: 16 }, (_, i) => Math.exp(-Math.pow(i - 5, 2) / 12) + Math.random() * 0.1));
-      pendingCueSamples.push(sample);
-      $("cueSamplesText").textContent = `${pendingCueSamples.length} / 3 samples`;
-      if (pendingCueSamples.length >= 3) {
+    $("recCueBtn").onclick = () => {
+      const sample = latestNormBands.some((x) => x > 0)
+        ? latestNormBands
+        : normalizeEnvelope(Array.from({ length: 16 }, (_, i) => Math.exp(-Math.pow(i - 5, 2) / 12) + Math.random() * 0.08));
+      pendingSamples.push(sample);
+      if (pendingSamples.length >= 3) {
         const avg = new Array(16).fill(0);
-        pendingCueSamples.forEach((s) => s.forEach((v, i) => avg[i] += v / 3));
-        const sig = normalizeEnvelope(avg);
-        const label = $("cueLabelInput").value.trim() || "Kiai";
-        const poseId = $("cuePoseSelect").value || "kick";
+        pendingSamples.forEach((s) => s.forEach((v, i) => avg[i] += v / 3));
+        const poseId = selectedPoseId;
+        const label = getPose(poseId).name.slice(0, 8).toUpperCase() + "!";
         const cid = `cue_${Date.now().toString(36)}`;
-        profile.voice_cues.push({ cue_id: cid, label, signature: sig, threshold: 0.85 });
+        profile.voice_cues.push({ cue_id:cid, label, signature:normalizeEnvelope(avg), threshold:0.85 });
+        const existing = profile.voice_links.filter((l) => l.pose_id !== poseId);
         const link = { link_id:`lk_${cid}`, cue_id:cid, pose_id:poseId, commit_window_ms:650, trust:0.75, decouple_threshold:0.30, trust_gain:0.12, fakeout_penalty:0.25, cancel_penalty:0.08, spam_cooldown_ms:550, recouple_streak_required:2, decoupled:false, confirmed_count:0, fakeout_count:0, cancel_count:0, recouple_streak:0, last_triggered_ms:null };
-        profile.voice_links.push(link);
-        specCoord.links.push(link);
-        pendingCueSamples = [];
-        $("cueSamplesText").textContent = "0 / 3 samples";
-        logVoice(`Registered "${label}" → ${poseId} (3× averaged!)`, "COMMIT_CONFIRMED");
-        renderVoiceLinks();
+        profile.voice_links = [...existing, link];
+        specCoord.links = profile.voice_links;
+        pendingSamples = [];
+        renderGrid();
       }
+      renderInspector();
     };
 
     $("simShoutBtn").onclick = () => {
-      const cue = profile.voice_cues[0]; if (!cue) return;
-      specCoord.onVoiceCue(cue.cue_id, performance.now()).forEach((e) => logVoice(e.detail, e.kind));
-      renderVoiceLinks();
+      const lk = profile.voice_links.find((l) => l.pose_id === selectedPoseId);
+      if (!lk) { $("kiaiStatus").textContent = "Tap ● 3× first to register a cue."; return; }
+      const evs = specCoord.onVoiceCue(lk.cue_id, performance.now());
+      if (evs.length) $("kiaiStatus").textContent = `${evs[0].kind}: ${evs[0].detail}`;
+      renderInspector();
     };
-    $("simFollowBtn").onclick = () => {
-      const lk = profile.voice_links[0]; if (!lk) return;
-      specCoord.onPose(lk.pose_id, performance.now()).forEach((e) => logVoice(e.detail, e.kind));
-      renderVoiceLinks();
-    };
-    $("simFeintBtn").onclick = () => {
-      specCoord.onPose("guard", performance.now()).forEach((e) => logVoice(e.detail, e.kind));
-      renderVoiceLinks();
-    };
+
     setInterval(() => {
       const evs = specCoord.tick(performance.now());
-      if (evs.length) { evs.forEach((e) => logVoice(e.detail, e.kind)); renderVoiceLinks(); }
-    }, 100);
+      if (evs.length) { $("kiaiStatus").textContent = `${evs[0].kind}: ${evs[0].detail}`; renderInspector(); }
+    }, 120);
 
-    // ---- Tab 3: Controls & Tab 4: Arena ----
-    function pills(b, cb) {
-      const w = document.createElement("div"); w.className = "row"; w.style.gap = "4px";
-      for (const btn of SMASH_BUTTONS) {
-        const p = document.createElement("button");
-        p.className = `pill ${b.buttons.includes(btn) ? "on" : ""}`;
-        p.textContent = BTN_LABELS[btn] || btn;
-        p.onclick = () => { b.buttons = b.buttons.includes(btn) ? b.buttons.filter((x) => x !== btn) : [...b.buttons, btn]; cb(); };
-        w.appendChild(p);
-      }
-      return w;
-    }
-
-    function renderControls() {
-      $("poseBindingsList").innerHTML = "";
-      for (const t of profile.templates) {
-        let b = profile.bindings.find((x) => x.trigger_type === "pose" && x.trigger_id === t.pose_id);
-        if (!b) { b = { binding_id:`b_${t.pose_id}`, trigger_type:"pose", trigger_id:t.pose_id, buttons:[], mode:"tap", cooldown_ms:140, tap_duration_ms:55, priority:1, label:t.name, consume_pose:false }; profile.bindings.push(b); }
-        const r = document.createElement("div"); r.className = "row between"; r.style.cssText = "background:var(--background);border:1px solid var(--border);border-radius:8px;padding:8px 10px;";
-        r.innerHTML = `<strong style="min-width:120px;font-size:12px;">${t.name}</strong><div class="ps"></div><div class="row" style="gap:6px;"><select class="ms"><option value="tap" ${b.mode==="tap"?"selected":""}>TAP</option><option value="hold" ${b.mode==="hold"?"selected":""}>HOLD</option><option value="combo" ${b.mode==="combo"?"selected":""}>COMBO</option></select><input class="cd" type="number" value="${b.cooldown_ms}" style="width:62px;" /><span class="muted">ms</span></div>`;
-        r.querySelector(".ps").appendChild(pills(b, () => { renderControls(); renderPoseGrid(); }));
-        r.querySelector(".ms").onchange = (e) => b.mode = e.target.value;
-        r.querySelector(".cd").onchange = (e) => b.cooldown_ms = Math.max(0, Number(e.target.value));
-        $("poseBindingsList").appendChild(r);
-      }
-      $("transitionBindingsList").innerHTML = "";
-      for (const tr of profile.transitions) {
-        let b = profile.bindings.find((x) => x.trigger_type === "transition" && x.trigger_id === tr.transition_id);
-        if (!b) { b = { binding_id:`b_${tr.transition_id}`, trigger_type:"transition", trigger_id:tr.transition_id, buttons:["A"], mode:"combo", cooldown_ms:250, tap_duration_ms:80, priority:10, label:tr.name, consume_pose:true }; profile.bindings.push(b); }
-        const opts = (sel) => profile.templates.map((p) => `<option value="${p.pose_id}" ${p.pose_id===sel?"selected":""}>${p.name}</option>`).join("");
-        const r = document.createElement("div"); r.style.cssText = "background:var(--background);border:1px solid var(--border);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:8px;";
-        r.innerHTML = `<div class="row between"><div class="row" style="gap:6px;"><select class="fs">${opts(tr.from_pose_id)}</select><strong style="color:var(--primary)">→</strong><select class="ts">${opts(tr.to_pose_id)}</select><span class="muted">within</span><input class="wi" type="number" value="${tr.max_window_ms}" style="width:66px;"/><span class="muted">ms</span></div><button class="btn danger rm" style="padding:2px 8px;">Remove</button></div><div class="row between"><div class="ps"></div><label class="muted"><input class="cb" type="checkbox" ${b.consume_pose?"checked":""}/> Suppress plain target</label></div>`;
-        r.querySelector(".fs").onchange = (e) => tr.from_pose_id = e.target.value;
-        r.querySelector(".ts").onchange = (e) => tr.to_pose_id = e.target.value;
-        r.querySelector(".wi").onchange = (e) => tr.max_window_ms = Math.max(100, Number(e.target.value));
-        r.querySelector(".cb").onchange = (e) => b.consume_pose = e.target.checked;
-        r.querySelector(".rm").onclick = () => { profile.transitions = profile.transitions.filter((x) => x.transition_id !== tr.transition_id); renderControls(); };
-        r.querySelector(".ps").appendChild(pills(b, renderControls));
-        $("transitionBindingsList").appendChild(r);
-      }
-    }
-
-    function renderPad() { $("controllerPad").innerHTML = SMASH_BUTTONS.map((b) => `<span class="pill ${activeButtons.has(b) ? "on flash" : ""}">${BTN_LABELS[b] || b}</span>`).join(""); }
-    function logEvent(msg, tag, col) {
-      if ($("eventLog").textContent.startsWith("Waiting")) $("eventLog").innerHTML = "";
-      const d = document.createElement("div"); d.style.cssText = "padding:4px 0;border-bottom:1px solid var(--border);";
-      d.innerHTML = `<span style="background:${col};color:#000;padding:1px 5px;border-radius:4px;font-weight:700;margin-right:6px;">${tag}</span>${msg}`;
-      $("eventLog").prepend(d);
-    }
-    function firePose(id) {
-      const t = getPose(id), now = performance.now();
-      renderSkeleton($("arenaSvg"), t.canonical, t.color);
-      $("arenaBestName").textContent = t.name; $("arenaBestScore").textContent = "100% match"; $("arenaLatency").textContent = "0.04 ms match";
-      let hit = null;
-      for (const tr of profile.transitions) {
-        if (tr.to_pose_id !== id) continue;
-        for (let i = simHistory.length - 1; i >= 0; i--) {
-          const el = now - simHistory[i].ts;
-          if (el > tr.max_window_ms) break;
-          if (simHistory[i].id === tr.from_pose_id) { hit = { tr, el }; break; }
-        }
-        if (hit) break;
-      }
-      simHistory.push({ id, ts: now }); if (simHistory.length > 24) simHistory.shift();
-      const flash = (btns) => { activeButtons = new Set(btns); renderPad(); setTimeout(() => { activeButtons = new Set(); renderPad(); }, 280); };
-      if (hit) {
-        const b = profile.bindings.find((x) => x.trigger_type === "transition" && x.trigger_id === hit.tr.transition_id);
-        if (b) { flash(b.buttons); logEvent(`${b.label} → [${b.buttons.map((k) => BTN_LABELS[k] || k).join("+")}] (${Math.round(hit.el)}ms)`, "COMBO", "#f59e0b"); if (b.consume_pose) return; }
-      }
-      const b = profile.bindings.find((x) => x.trigger_type === "pose" && x.trigger_id === id);
-      if (b && b.buttons.length) { flash(b.buttons); logEvent(`${t.name} → [${b.buttons.map((k) => BTN_LABELS[k] || k).join("+")}]`, "POSE", "#38bdf8"); }
-      else logEvent(`${t.name} (unbound)`, "IDLE", "#94a3b8");
-    }
-    function renderArena() {
-      $("arenaPosePads").innerHTML = "";
-      for (const t of profile.templates) { const b = document.createElement("button"); b.className = "btn"; b.textContent = t.name; b.onclick = () => firePose(t.pose_id); $("arenaPosePads").appendChild(b); }
-      renderPad(); renderSkeleton($("arenaSvg"), getPose(selectedPoseId).canonical, getPose(selectedPoseId).color);
-    }
-
-    document.querySelectorAll(".tab-btn").forEach((btn) => btn.onclick = () => {
-      document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("primary"));
-      btn.classList.add("primary");
-      ["poses","voice","controls","arena"].forEach((id) => $(`tab-${id}`).classList.toggle("hidden", id !== btn.dataset.tab));
-      if (btn.dataset.tab === "voice") renderVoiceLinks();
-      if (btn.dataset.tab === "controls") renderControls();
-      if (btn.dataset.tab === "arena") renderArena();
-    });
-
-    ["simYaw","simScale","simNoise","simSeated"].forEach((id) => $(id).oninput = () => renderInspector());
-    $("snapMatchBtn").onclick = () => { $("simYaw").value = 0; $("simScale").value = 100; $("simNoise").value = 0; $("simSeated").checked = false; renderInspector(); };
-    $("editName").oninput = (e) => { getPose(selectedPoseId).name = e.target.value; renderPoseGrid(); };
-    $("editRegion").onchange = (e) => { getPose(selectedPoseId).region = e.target.value; renderInspector(); };
-    $("editEnter").oninput = (e) => { getPose(selectedPoseId).enter_threshold = Number(e.target.value) / 100; renderInspector(); };
-    $("editExit").oninput = (e) => { const t = getPose(selectedPoseId); t.exit_threshold = Math.min(t.enter_threshold - 0.02, Number(e.target.value) / 100); renderInspector(); };
-    $("editHold").oninput = (e) => { getPose(selectedPoseId).hold_ms = Number(e.target.value); renderInspector(); };
-    $("addPoseBtn").onclick = () => {
-      const base = getPose(selectedPoseId), id = `custom_${Date.now().toString(36)}`;
-      profile.templates.push({ pose_id:id, name:`Custom ${profile.templates.length+1}`, region:base.region, enter_threshold:base.enter_threshold, exit_threshold:base.exit_threshold, hold_ms:base.hold_ms, min_visibility:0.45, bone_blend:0.65, color:"#ec4899", description:`Captured from ${base.name}.`, canonical: latestLiveCanonical || perturb(base) });
-      selectedPoseId = id; renderPoseGrid(); renderInspector();
+    $("exportBtn").onclick = () => {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(profile, null, 2)], { type:"application/json" }));
+      a.download = "smash_motion_profile.json";
+      a.click();
     };
-    $("deletePoseBtn").onclick = () => { if (profile.templates.length <= 1) return; profile.templates = profile.templates.filter((t) => t.pose_id !== selectedPoseId); selectedPoseId = profile.templates[0].pose_id; renderPoseGrid(); renderInspector(); };
-    $("addTransitionBtn").onclick = () => {
-      const a = profile.templates[0]?.pose_id, b = profile.templates[1]?.pose_id || a, tid = `tr_${Date.now().toString(36)}`;
-      profile.transitions.push({ transition_id:tid, name:`${a} → ${b}`, from_pose_id:a, to_pose_id:b, max_window_ms:450, cooldown_ms:250 });
-      profile.bindings.push({ binding_id:`b_${tid}`, trigger_type:"transition", trigger_id:tid, buttons:["Right","A"], mode:"combo", cooldown_ms:250, tap_duration_ms:80, priority:10, label:"Custom Combo", consume_pose:true });
-      renderControls();
+    $("importInput").onchange = (e) => {
+      const f = e.target.files?.[0]; if (!f) return;
+      f.text().then((x) => { profile = JSON.parse(x); selectedPoseId = profile.templates[0]?.pose_id || ""; renderGrid(); renderInspector(); renderControls(); });
     };
-    $("comboFsmashBtn").onclick = () => { firePose("guard"); setTimeout(() => firePose("jab"), 220); };
-    $("comboUpbBtn").onclick = () => { firePose("crouch"); setTimeout(() => firePose("uppercut"), 260); };
-    $("clearLogBtn").onclick = () => { $("eventLog").innerHTML = `<span class="muted">Waiting for poses or transitions...</span>`; };
-    $("exportBtn").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(profile, null, 2)], { type:"application/json" })); a.download = "smash_motion_profile.json"; a.click(); };
-    $("importInput").onchange = (e) => { const f = e.target.files?.[0]; if (!f) return; f.text().then((x) => { profile = JSON.parse(x); selectedPoseId = profile.templates[0]?.pose_id || ""; renderPoseGrid(); renderInspector(); renderControls(); renderArena(); }); };
 
-    renderPoseGrid(); renderInspector(); renderVoiceLinks(); renderArena();
+    renderGrid();
+    renderInspector();
   </script>
 </body>
 </html>
