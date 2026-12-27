@@ -1,33 +1,58 @@
 /**
- * Frontier Motion Smash v3 — Persistent Cross-Page Telemetry Store
+ * Frontier Motion Smash v3.6 — Windowed & Compressed Persistent Telemetry Store
  *
- * Persists compressed, deduplicated diagnostics and pose/gameplay telemetry in
- * localStorage so switching modes/tabs or reloading NEVER wipes your data.
+ * - Rolls over old version data into a single compact `prevSummary` on version bump
+ *   so stale degen/error counts from earlier versions never pollute new tests.
+ * - Uses sliding EMA/window stats for latency (no endless accumulation or stale spikes).
+ * - Deduplicates logs globally across the whole buffer (not just adjacent lines).
+ * - Tracks per-source stability counts (`bySource`) so we can compare invariants directly.
  */
 
 const STORAGE_KEY = "smash.telemetry.v1";
-const MAX_EVENTS = 30;
-const MAX_LOGS = 25;
+const MAX_EVENTS = 15;
+const MAX_LOGS = 12;
+const MAX_SOURCES = 20;
+const WINDOW_ALPHA = 0.02; // ~50-frame exponential moving average
 
-const mkStat = () => ({ n: 0, sum: 0, min: Infinity, max: -Infinity });
-const pushStat = (st, v) => {
+const mkWin = () => ({ n: 0, ema: 0, min: Infinity, max: -Infinity });
+const pushWin = (st, v) => {
   if (!Number.isFinite(v)) return;
+  if (st.n === 0) {
+    st.ema = v;
+    st.min = v;
+    st.max = v;
+  } else {
+    st.ema = st.ema + WINDOW_ALPHA * (v - st.ema);
+    if (v < st.min) st.min = v;
+    if (v > st.max) st.max = v;
+    // Periodically pull extreme min/max gently toward the recent window
+    if (st.n % 500 === 0) {
+      st.min = st.min + 0.1 * (st.ema - st.min);
+      st.max = st.max - 0.1 * (st.max - st.ema);
+    }
+  }
   st.n++;
-  st.sum += v;
-  if (v < st.min) st.min = v;
-  if (v > st.max) st.max = v;
 };
-const fmtStat = (st) =>
+const fmtWin = (st) =>
   st && st.n
-    ? { n: st.n, avg: Number((st.sum / st.n).toFixed(2)), min: Number(st.min.toFixed(2)), max: Number(st.max.toFixed(2)) }
+    ? {
+        n: st.n,
+        ema: Number(st.ema.toFixed(2)),
+        min: Number(st.min.toFixed(1)),
+        max: Number(st.max.toFixed(1)),
+      }
     : null;
 
-function emptyStore() {
+function curVersion() {
+  return (typeof window !== "undefined" && window.SMASH_VERSION) || "3.6.0";
+}
+
+function emptyStore(prevSummary = null) {
   return {
-    version: "3.0.0",
-    createdAt: new Date().toISOString(),
+    version: curVersion(),
     updatedAt: new Date().toISOString(),
     sessions: 1,
+    prevSummary,
     totalTicks: 0,
     mpFrames: 0,
     mpDetections: 0,
@@ -39,28 +64,68 @@ function emptyStore() {
     triggers: {},
     heldBlocked: {},
     byMode: {},
-    mpMs: mkStat(),
-    trackMs: mkStat(),
-    facing: mkStat(),
+    bySource: {},
+    mpMs: mkWin(),
+    trackMs: mkWin(),
+    facing: mkWin(),
     events: [],
     logs: [],
   };
 }
 
+function summarize(d) {
+  const fires = Object.values(d.triggers || {}).reduce((a, b) => a + b, 0);
+  const degenRate = d.totalTicks ? Number((d.degenFrames / d.totalTicks).toFixed(3)) : 0;
+  return {
+    version: d.version || "old",
+    sessions: d.sessions || 1,
+    ticks: d.totalTicks || 0,
+    fires,
+    degenRate,
+    avgMpMs: d.mpMs && d.mpMs.n ? Number((d.mpMs.ema ?? d.mpMs.sum / d.mpMs.n).toFixed(1)) : null,
+  };
+}
+
+function dedupeLogs(logs) {
+  const map = new Map();
+  for (const entry of logs) {
+    if (!entry || !entry.msg) continue;
+    const key = `${entry.level || "info"}|${entry.msg}`;
+    const prev = map.get(key);
+    if (prev) {
+      prev.count += entry.count || 1;
+      prev.lastT = entry.lastT ?? prev.lastT;
+    } else {
+      map.set(key, {
+        level: entry.level || "info",
+        msg: String(entry.msg),
+        count: entry.count || 1,
+        lastT: entry.lastT ?? 0,
+      });
+    }
+  }
+  return Array.from(map.values()).slice(-MAX_LOGS);
+}
+
 function hydrate(raw) {
-  const base = emptyStore();
-  if (!raw || typeof raw !== "object") return base;
+  if (!raw || typeof raw !== "object") return emptyStore();
+  // Auto-compress old version telemetry into a 1-line summary when upgrading
+  if (raw.version && raw.version !== curVersion()) {
+    return emptyStore(summarize(raw));
+  }
+  const base = emptyStore(raw.prevSummary || null);
   return {
     ...base,
     ...raw,
-    mpMs: { ...mkStat(), ...(raw.mpMs || {}) },
-    trackMs: { ...mkStat(), ...(raw.trackMs || {}) },
-    facing: { ...mkStat(), ...(raw.facing || {}) },
+    mpMs: raw.mpMs && Number.isFinite(raw.mpMs.ema) ? { ...mkWin(), ...raw.mpMs } : mkWin(),
+    trackMs: raw.trackMs && Number.isFinite(raw.trackMs.ema) ? { ...mkWin(), ...raw.trackMs } : mkWin(),
+    facing: raw.facing && Number.isFinite(raw.facing.ema) ? { ...mkWin(), ...raw.facing } : mkWin(),
     triggers: { ...(raw.triggers || {}) },
     heldBlocked: { ...(raw.heldBlocked || {}) },
     byMode: { ...(raw.byMode || {}) },
+    bySource: { ...(raw.bySource || {}) },
     events: Array.isArray(raw.events) ? raw.events.slice(-MAX_EVENTS) : [],
-    logs: Array.isArray(raw.logs) ? raw.logs.slice(-MAX_LOGS) : [],
+    logs: Array.isArray(raw.logs) ? dedupeLogs(raw.logs) : [],
   };
 }
 
@@ -70,7 +135,9 @@ class TelemetryStore {
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
       this.data = hydrate(saved);
-      if (saved) this.data.sessions = (this.data.sessions || 0) + 1;
+      if (saved && saved.version === curVersion()) {
+        this.data.sessions = (this.data.sessions || 0) + 1;
+      }
     } catch {
       this.data = emptyStore();
     }
@@ -82,7 +149,7 @@ class TelemetryStore {
     this._saveTimer = setTimeout(() => {
       this._saveTimer = null;
       this._flush();
-    }, 800);
+    }, 1000);
   }
 
   _flush() {
@@ -101,9 +168,21 @@ class TelemetryStore {
     return this.data.byMode[mode];
   }
 
+  _recordSource(detail) {
+    if (!detail) return;
+    const key = String(detail).slice(0, 32);
+    this.data.bySource[key] = (this.data.bySource[key] || 0) + 1;
+    const keys = Object.keys(this.data.bySource);
+    if (keys.length > MAX_SOURCES) {
+      // Prune lowest-count source to keep map strictly bounded
+      keys.sort((a, b) => this.data.bySource[a] - this.data.bySource[b]);
+      delete this.data.bySource[keys[0]];
+    }
+  }
+
   tick(mode, trackMs, { degenerate = false } = {}) {
     this.data.totalTicks++;
-    pushStat(this.data.trackMs, trackMs);
+    pushWin(this.data.trackMs, trackMs);
     const b = this._modeBucket(mode);
     b.frames++;
     if (degenerate) {
@@ -115,10 +194,10 @@ class TelemetryStore {
 
   mpFrame(ms, detected, facing = null) {
     this.data.mpFrames++;
-    pushStat(this.data.mpMs, ms);
+    pushWin(this.data.mpMs, ms);
     if (detected) {
       this.data.mpDetections++;
-      if (facing !== null) pushStat(this.data.facing, facing);
+      if (facing !== null) pushWin(this.data.facing, facing);
     } else {
       this.data.noHandFrames++;
     }
@@ -128,6 +207,7 @@ class TelemetryStore {
   fire(mode, action, detail = "", latencyMs = null) {
     this.data.triggers[action] = (this.data.triggers[action] || 0) + 1;
     this._modeBucket(mode).fires++;
+    this._recordSource(detail || action);
     if (Number.isFinite(latencyMs) && (this.data.bestHitMs === null || latencyMs < this.data.bestHitMs)) {
       this.data.bestHitMs = Math.round(latencyMs);
     }
@@ -150,12 +230,13 @@ class TelemetryStore {
   log(level, msg) {
     const m = String(msg);
     const t = Math.round(performance.now());
-    const prev = this.data.logs[this.data.logs.length - 1];
-    if (prev && prev.level === level && prev.msg === m) {
-      prev.count++;
-      prev.lastT = t;
+    // Global deduplication across the entire log window (no 16x repeated cam-started spam)
+    const existing = this.data.logs.find((l) => l.level === level && l.msg === m);
+    if (existing) {
+      existing.count++;
+      existing.lastT = t;
     } else {
-      this.data.logs.push({ level, msg: m, count: 1, firstT: t, lastT: t });
+      this.data.logs.push({ level, msg: m, count: 1, lastT: t });
       if (this.data.logs.length > MAX_LOGS) this.data.logs.shift();
     }
     if (level === "error") {
@@ -178,12 +259,13 @@ class TelemetryStore {
     this._flush();
     return JSON.stringify(
       {
-        version: window.SMASH_VERSION || "3.0.0",
+        version: curVersion(),
         url: location.href,
         viewport: `${window.innerWidth}x${window.innerHeight}`,
         ...extra,
         telemetry: {
           sessions: this.data.sessions,
+          prevSummary: this.data.prevSummary,
           updatedAt: this.data.updatedAt,
           totalTicks: this.data.totalTicks,
           totalFires: this.totalFires(),
@@ -195,13 +277,14 @@ class TelemetryStore {
             detections: this.data.mpDetections,
             noHandFrames: this.data.noHandFrames,
             detectRate: this.data.mpFrames ? Number((this.data.mpDetections / this.data.mpFrames).toFixed(2)) : null,
-            mpMs: fmtStat(this.data.mpMs),
-            palmFacing: fmtStat(this.data.facing),
+            mpMs: fmtWin(this.data.mpMs),
+            palmFacing: fmtWin(this.data.facing),
           },
-          trackMs: fmtStat(this.data.trackMs),
+          trackMs: fmtWin(this.data.trackMs),
           triggers: this.data.triggers,
           heldBlocked: this.data.heldBlocked,
           byMode: this.data.byMode,
+          bySource: this.data.bySource,
           recentEvents: this.data.events,
         },
         errors: this.data.errors,
