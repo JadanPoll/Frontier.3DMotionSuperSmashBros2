@@ -65,7 +65,11 @@ export class MotionEvaluator {
     this.compassState = { dir: "CENTER", dx: 0, dy: 0, cohesion: "NEUTRAL", spread: 0, normal: "FLAT" };
     this.pairState = { active: false, dist: 0, dot: 0, rel: "NONE" };
     this.imState = { locked: false, dir: "NONE", agree: 0, gap: 0, split: false, dx: 0, dy: 0 };
-    this.boxState = { shape: "IDLE", dir: "CENTER", jawGap: 0.5, topSpread: 0.4, flatY: 1.0, prevX: 0.5, lastMove: "READY" };
+    this.boxState = {
+      shape: "IDLE", dir: "CENTER", jawGap: 0.5, topSpread: 0.4, flatY: 1.0,
+      prevX: 0.5, lastMove: "READY", lastSpecialAt: -Infinity,
+    };
+    this.boxShapeGate = new VoteGate(3, 2);
     this.degenerate = false;
   }
 
@@ -77,6 +81,9 @@ export class MotionEvaluator {
     this.pairLatch.reset();
     this.smashZoneLatch.reset();
     this.voteGate.reset();
+    this.boxShapeGate.reset();
+    this.boxState.shape = "IDLE";
+    this.boxState.lastSpecialAt = -Infinity;
     this.sealChain.reset();
     this.lastAcceptedSeal = "NONE";
     this.lastPairFiredRel = null;
@@ -136,7 +143,7 @@ export class MotionEvaluator {
 
   _computeCompass(lm, h3) {
     const w = lm[0];
-    const sc = Math.max(0.05, h3?.palmScale || Math.hypot(lm[9].x - w.x, lm[9].y - w.y));
+    const sc = Math.max(0.05, Math.hypot(lm[9].x - w.x, lm[9].y - w.y, (lm[9].z || 0) - (w.z || 0)));
     const f4 = [8, 12, 16, 20];
     let cx = 0, cy = 0, cz = 0;
     for (const i of f4) { cx += lm[i].x; cy += lm[i].y; cz += (lm[i].z || 0); }
@@ -160,7 +167,7 @@ export class MotionEvaluator {
 
     let sumD = 0;
     for (const i of f4) {
-      sumD += Math.hypot(lm[i].x - cx, lm[i].y - cy, ((lm[i].z || 0) - cz) * 0.5) / sc;
+      sumD += Math.hypot(lm[i].x - cx, lm[i].y - cy, (lm[i].z || 0) - cz) / sc;
     }
     const spread = sumD / 4;
     this.compassState.spread = spread;
@@ -272,31 +279,54 @@ export class MotionEvaluator {
     }
   }
 
-  _evalBoxing(lm, h3, ms, now, out) {
-    const w = lm[0];
-    const sc = Math.max(0.05, h3?.palmScale || Math.hypot(lm[9].x - w.x, lm[9].y - w.y));
-    const tx = (lm[8].x + lm[12].x) * 0.5;
-    const ty = (lm[8].y + lm[12].y) * 0.5;
-    const tz = ((lm[8].z || 0) + (lm[12].z || 0)) * 0.5;
-    const jawGap = Math.hypot(lm[4].x - tx, lm[4].y - ty, ((lm[4].z || 0) - tz) * 0.5) / sc;
+  _evalBoxing(lm, lmIso, h3, ms, now, out) {
+    const wRaw = lm[0];
+    const w = lmIso[0];
+    const sc = Math.max(0.05, Math.hypot(lmIso[9].x - w.x, lmIso[9].y - w.y, (lmIso[9].z || 0) - (w.z || 0)));
 
-    const topSpread = this._computeCompass(lm, h3);
-    const ys = HAND_TIPS.map((i) => lm[i].y);
+    // Isotropic 3D jawGap (no z*0.5 anisotropy & aspect-ratio corrected!)
+    const tx = (lmIso[8].x + lmIso[12].x) * 0.5;
+    const ty = (lmIso[8].y + lmIso[12].y) * 0.5;
+    const tz = ((lmIso[8].z || 0) + (lmIso[12].z || 0)) * 0.5;
+    const jawGap = Math.hypot(lmIso[4].x - tx, lmIso[4].y - ty, (lmIso[4].z || 0) - tz) / sc;
+
+    const topSpread = this._computeCompass(lmIso, h3);
+    const ys = HAND_TIPS.map((i) => lmIso[i].y);
     const flatY = (Math.max(...ys) - Math.min(...ys)) / sc;
-    const vx = -(w.x - this.boxState.prevX);
-    this.boxState.prevX = w.x;
+    const vx = -(wRaw.x - this.boxState.prevX);
+    this.boxState.prevX = wRaw.x;
 
-    const isLow = w.y >= this.restCenter.y + 0.14;
-    const isFlatShield = isLow && (flatY < 0.34 || w.y >= this.restCenter.y + 0.22);
-    const isFish = !isFlatShield && jawGap < 0.34 && topSpread < 0.48;
-    const isTeeth = !isFlatShield && !isFish && jawGap >= 0.72;
-    const isSnake = !isFlatShield && !isFish && !isTeeth && topSpread < 0.42;
+    // Raw-space Y for floor rail height threshold (matches rendered stage rail)
+    const isLow = wRaw.y >= this.restCenter.y + 0.14;
+    const isFlatShield = isLow && (flatY < 0.34 || wRaw.y >= this.restCenter.y + 0.22);
+
+    // Hysteretic shape classification (eliminates single-frame boundary wobble)
+    const prevShape = this.boxState.shape;
+    const fishEnter = jawGap < 0.34 && topSpread < 0.48;
+    const fishStay = prevShape === "FISH" && jawGap < 0.44 && topSpread < 0.56;
+    const isFish = !isFlatShield && (fishEnter || fishStay);
+
+    const teethEnter = jawGap >= 0.74;
+    const teethStay = prevShape === "TEETH" && jawGap >= 0.62;
+    const isTeeth = !isFlatShield && !isFish && (teethEnter || teethStay);
+
+    const isSnakeRaw = !isFlatShield && !isFish && !isTeeth && topSpread < 0.42;
+
+    const rawShape = isFlatShield ? "FLAT_SHIELD" : isFish ? "FISH" : isTeeth ? "TEETH" : isSnakeRaw ? "SNAKE" : "IDLE";
+    const settled = this.boxShapeGate.push(rawShape);
+    const activeShape = isFlatShield ? "FLAT_SHIELD" : (settled === "NONE" ? rawShape : settled);
+
+    if (prevShape === "FISH" || prevShape === "TEETH") {
+      if (activeShape !== prevShape) this.boxState.lastSpecialAt = now;
+    }
+    const inSpecialSuppress = (now - this.boxState.lastSpecialAt) < 220;
+    const isSnake = activeShape === "SNAKE" && !inSpecialSuppress;
 
     this.boxState.jawGap = jawGap;
     this.boxState.topSpread = topSpread;
     this.boxState.flatY = flatY;
     this.boxState.dir = this.compassState.dir;
-    this.boxState.shape = isFlatShield ? "FLAT_SHIELD" : isFish ? "FISH" : isTeeth ? "TEETH" : isSnake ? "SNAKE" : "IDLE";
+    this.boxState.shape = activeShape;
 
     const stL = this.boxLatches.shield.update(isFlatShield, !isFlatShield, now);
     if (stL === "fire") {
@@ -312,19 +342,23 @@ export class MotionEvaluator {
     }
     if (isFlatShield) return;
 
-    const stZ = this.boxLatches.z.update(isFish, jawGap > 0.42, now);
+    const stZ = this.boxLatches.z.update(activeShape === "FISH", jawGap > 0.44, now);
     if (stZ === "fire") {
+      this.boxState.lastSpecialAt = now;
       this.boxState.lastMove = "GRAB (Z)";
       out.moves.push({ id: "grab", src: "box:FISH_GRAB", latencyMs: Math.round(ms + 26) });
+      return;
     }
 
-    const stB = this.boxLatches.b.update(isTeeth, jawGap < 0.60, now);
+    const stB = this.boxLatches.b.update(activeShape === "TEETH", jawGap < 0.62, now);
     if (stB === "fire") {
+      this.boxState.lastSpecialAt = now;
       const mv = this.compassState.dir === "UP" ? "upper"
         : this.compassState.dir === "DOWN" ? "downb"
         : this.compassState.dir === "RIGHT" ? "sideb" : "nspec";
       this.boxState.lastMove = MOVES[mv].name;
       out.moves.push({ id: mv, src: `box:TEETH_${this.compassState.dir}`, latencyMs: Math.round(ms + 30) });
+      return;
     }
 
     const isFastSweep = isSnake && vx > 0.055;
@@ -432,14 +466,18 @@ export class MotionEvaluator {
     }
   }
 
-  evaluateHands(hands, { appMode, coordMode, pinchThresh, zoneGain, ms = 0, now = 0 }) {
+  evaluateHands(hands, { appMode, coordMode, pinchThresh, zoneGain, aspect = 1.0, ms = 0, now = 0 }) {
     const out = { moves: [], heldBlocks: [], holdShield: false, sealChanged: false, facing: null, degenerate: false };
     if (!hands || !hands[0]) {
       this.resetHandPresence();
       return out;
     }
     const lm = hands[0];
-    const h3 = analyzeHand3D(lm);
+    // Aspect-correct Y into X-width units so rotating a hand on a 4:3/16:9 webcam never warps distances!
+    const lmIso = (aspect && Math.abs(aspect - 1.0) > 1e-3)
+      ? lm.map((p) => ({ x: p.x, y: p.y * aspect, z: p.z || 0 }))
+      : lm;
+    const h3 = analyzeHand3D(lmIso);
     out.facing = h3.facing;
     out.degenerate = h3.degenerate;
     this.degenerate = h3.degenerate;
@@ -462,7 +500,7 @@ export class MotionEvaluator {
 
     if (appMode === "boxing") {
       this.updateRestCenter(lm[0]);
-      this._evalBoxing(lm, h3, ms, now, out);
+      this._evalBoxing(lm, lmIso, h3, ms, now, out);
       return out;
     }
 

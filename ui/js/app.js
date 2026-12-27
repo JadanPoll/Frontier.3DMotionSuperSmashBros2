@@ -235,8 +235,11 @@ function processInput(now, dtMs) {
     liveHandsLm = det.hands;
     liveBodyLm = null;
     lastSeenAt = now;
+    const aspect = (video.videoWidth > 0 && video.videoHeight > 0)
+      ? video.videoHeight / video.videoWidth
+      : 0.75;
     res = evaluator.evaluateHands(det.hands, {
-      appMode, coordMode: $("coordSel").value, pinchThresh, zoneGain: gain, ms: det.ms, now,
+      appMode, coordMode: $("coordSel").value, pinchThresh, zoneGain: gain, aspect, ms: det.ms, now,
     });
     applyEvalResult(res);
     if (appMode === "jutsu") updateSealHud();

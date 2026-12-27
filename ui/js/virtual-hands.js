@@ -50,6 +50,7 @@ function mergePose(p = {}) {
   return {
     ...DEFAULT_POSE,
     ...p,
+    pinchBlend: p.pinchBlend ?? (p.pinchTo ? 1 : 0),
     curls: p.curls ? [...p.curls] : [...DEFAULT_POSE.curls],
   };
 }
@@ -60,7 +61,7 @@ function easeInOut(t) { return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2)
 function lerpPose(a, b, t) {
   const e = easeInOut(Math.max(0, Math.min(1, t)));
   const pinchTarget = e < 0.5 ? a.pinchTo : b.pinchTo;
-  const pinchBlend = lerp(a.pinchTo ? 1 : 0, b.pinchTo ? 1 : 0, e);
+  const pinchBlend = lerp(a.pinchBlend ?? (a.pinchTo ? 1 : 0), b.pinchBlend ?? (b.pinchTo ? 1 : 0), e);
   return {
     curls: [0, 1, 2, 3].map((i) => lerp(a.curls[i], b.curls[i], e)),
     splay: lerp(a.splay, b.splay, e),
@@ -201,8 +202,8 @@ export const NAMED_POSES = {
   imSplit:     { curls: [0.02, 0.02, 0.95, 0.95], splay: 1.25, rot: -0.15 },
   pinchIndex:  { curls: [0.42, 0.06, 0.08, 0.10], splay: 0.35, pinchTo: "index", thumbAbduct: 0.35 },
   pinchMiddle: { curls: [0.06, 0.42, 0.08, 0.10], splay: 0.35, pinchTo: "middle", thumbAbduct: 0.25 },
-  snake:       { curls: [0.04, 0.04, 0.05, 0.06], splay: -0.42, thumbAbduct: 0.32, thumbCurl: 0.12, rot: -Math.PI * 0.46 },
-  snakeUp:     { curls: [0.04, 0.04, 0.05, 0.06], splay: -0.42, thumbAbduct: 0.32, thumbCurl: 0.12, rot: 0 },
+  snake:       { curls: [0.04, 0.04, 0.05, 0.06], splay: -0.42, pinchTo: "fish", pinchBlend: 0.52, thumbAbduct: 0.30, thumbCurl: 0.25, rot: -Math.PI * 0.46 },
+  snakeUp:     { curls: [0.04, 0.04, 0.05, 0.06], splay: -0.42, pinchTo: "fish", pinchBlend: 0.52, thumbAbduct: 0.30, thumbCurl: 0.25, rot: 0 },
   fish:        { curls: [0.22, 0.22, 0.28, 0.32], splay: -0.35, pinchTo: "fish", thumbAbduct: 0.22, rot: -Math.PI * 0.46 },
   teeth:       { curls: [0.18, 0.18, 0.20, 0.22], splay: 0.45, thumbAbduct: 1.45, thumbCurl: 0.0, rot: -Math.PI * 0.35 },
   teethUp:     { curls: [0.16, 0.16, 0.18, 0.20], splay: 0.48, thumbAbduct: 1.50, thumbCurl: 0.0, rot: 0 },

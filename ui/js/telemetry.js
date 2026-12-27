@@ -35,7 +35,7 @@ const pushWin = (st, v) => {
 };
 
 function curVersion() {
-  return (typeof window !== "undefined" && window.SMASH_VERSION) || "5.0.0";
+  return (typeof window !== "undefined" && window.SMASH_VERSION) || "5.0.1";
 }
 
 function emptyStore(prevSummary = null) {

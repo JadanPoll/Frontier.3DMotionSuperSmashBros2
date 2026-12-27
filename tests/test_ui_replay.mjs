@@ -127,4 +127,127 @@ test("SpeculativeCoordinator recouples via pure physical follow-through", () => 
   assert.ok(Array.isArray(e1));
 });
 
+import { buildArticulatedHand, NAMED_POSES } from "../ui/js/virtual-hands.js";
+
+test("SNAKE/TEETH/FISH stay rotation-invariant across 0..180 deg under 640x480 aspect & 3D edge-on tilt", () => {
+  const aspect = 480 / 640; // 0.75 real webcam ratio
+  const cases = [
+    { name: "SNAKE", pose: NAMED_POSES.snake, expectShape: "SNAKE" },
+    { name: "FISH",  pose: NAMED_POSES.fish,  expectShape: "FISH" },
+    { name: "TEETH", pose: NAMED_POSES.teeth, expectShape: "TEETH" },
+  ];
+  for (const c of cases) {
+    let baseJaw = null;
+    let baseTop = null;
+    for (const deg of [0, 45, 90, 135, 180]) {
+      const ev = new MotionEvaluator();
+      const lmIso = buildArticulatedHand({
+        ...c.pose,
+        rot: deg * (Math.PI / 180),
+        tiltY: 65 * (Math.PI / 180), // sideways edge-on like photo-1..5!
+        wx: 0.50,
+        wy: 0.48,
+      });
+      // Simulate raw 640x480 webcam coordinates (divide Y by aspect)
+      const lmCam = lmIso.map((p) => ({ x: p.x, y: p.y / aspect, z: p.z }));
+      for (let f = 0; f < 4; f++) {
+        ev.evaluateHands([lmCam], { appMode: "boxing", coordMode: "compass", aspect, now: f * 20 });
+      }
+      assert.equal(ev.boxState.shape, c.expectShape, `${c.name} @ ${deg}° edge-on became ${ev.boxState.shape} (jaw=${ev.boxState.jawGap.toFixed(2)}, top=${ev.boxState.topSpread.toFixed(2)})`);
+      if (baseJaw === null) {
+        baseJaw = ev.boxState.jawGap;
+        baseTop = ev.boxState.topSpread;
+      } else {
+        assert.ok(Math.abs(ev.boxState.jawGap - baseJaw) < 0.03, `${c.name} jawGap drifted at ${deg}°: ${baseJaw.toFixed(3)} -> ${ev.boxState.jawGap.toFixed(3)}`);
+        assert.ok(Math.abs(ev.boxState.topSpread - baseTop) < 0.03, `${c.name} topSpread drifted at ${deg}°: ${baseTop.toFixed(3)} -> ${ev.boxState.topSpread.toFixed(3)}`);
+      }
+    }
+  }
+});
+
+test("Snapping FISH -> TEETH -> FISH rapidly never fires a false SNAKE ghost-jab", () => {
+  const ev = new MotionEvaluator();
+  const fired = [];
+  let now = 0;
+  const runFrames = (pose, count) => {
+    const lm = buildArticulatedHand({ ...pose, wx: 0.50, wy: 0.48 });
+    for (let i = 0; i < count; i++) {
+      now += 16;
+      const r = ev.evaluateHands([lm], { appMode: "boxing", coordMode: "compass", aspect: 1, now });
+      for (const m of r.moves) fired.push(m.id);
+    }
+  };
+  runFrames(NAMED_POSES.fish, 5);
+  // Brief 2-frame pass through the SNAKE middle band during jaw open
+  runFrames(NAMED_POSES.snake, 2);
+  runFrames(NAMED_POSES.teeth, 5);
+  // Brief 2-frame pass through the SNAKE middle band during jaw close
+  runFrames(NAMED_POSES.snake, 2);
+  runFrames(NAMED_POSES.fish, 5);
+
+  const snakeMoves = fired.filter((m) => ["jab", "ftilt", "utilt", "dtilt", "fsmash"].includes(m));
+  assert.equal(snakeMoves.length, 0, `Expected ZERO ghost SNAKE moves during FISH<->TEETH snap, got [${fired}]`);
+});
+
+test("3D perturbation & ill-conditioning audit bounds for SNAKE/FISH/TEETH", () => {
+  // Deterministic PRNG so audit bounds are reproducible in CI/local runs
+  let seed = 42;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const gauss = () => (rand() + rand() + rand() - 1.5) * 1.15;
+  const aspect = 480 / 640;
+
+  const auditBoxing = (pose, expectShape, { samples = 120, tiltYDeg = 20, maxTiltJitter = 15, noiseXY = 0.008, noiseZ = 0.012 }) => {
+    let stable = 0, flipped = 0, deg = 0;
+    let minMargin = Infinity, maxMargin = 0;
+    for (let i = 0; i < samples; i++) {
+      const rot = rand() * Math.PI * 2;
+      const tiltY = (tiltYDeg + (rand() * 2 - 1) * maxTiltJitter) * (Math.PI / 180);
+      const tiltX = (rand() * 2 - 1) * 18 * (Math.PI / 180);
+      const lmIso = buildArticulatedHand({ ...pose, rot, tiltY, tiltX, wx: 0.50, wy: 0.48 });
+      const lmCam = lmIso.map((p) => ({
+        x: p.x + gauss() * noiseXY,
+        y: (p.y + gauss() * noiseXY) / aspect,
+        z: p.z + gauss() * noiseZ,
+      }));
+      const ev = new MotionEvaluator();
+      for (let f = 0; f < 3; f++) {
+        ev.evaluateHands([lmCam], { appMode: "boxing", coordMode: "compass", aspect, now: f * 20 });
+      }
+      if (ev.degenerate) deg++;
+      if (ev.boxState.shape === expectShape) stable++;
+      else flipped++;
+      const j = ev.boxState.jawGap;
+      const margin = Math.max(0.005, Math.min(Math.abs(j - 0.34), Math.abs(j - 0.74)));
+      if (margin < minMargin) minMargin = margin;
+      if (margin > maxMargin) maxMargin = margin;
+    }
+    const stability = stable / samples;
+    const flipRate = flipped / samples;
+    const degenRate = deg / samples;
+    const condEff = Math.min(99.9, maxMargin / minMargin);
+    return { stability, flipRate, degenRate, condEff };
+  };
+
+  console.log("\n  Boxing perturbation bounds (aspect=0.75, 0..360° roll):");
+  for (const [label, pose, expect] of [
+    ["SNAKE", NAMED_POSES.snake, "SNAKE"],
+    ["FISH",  NAMED_POSES.fish,  "FISH"],
+    ["TEETH", NAMED_POSES.teeth, "TEETH"],
+  ]) {
+    const mod = auditBoxing(pose, expect, { tiltYDeg: 25, maxTiltJitter: 20, noiseXY: 0.006, noiseZ: 0.008 });
+    const ill = auditBoxing(pose, expect, { tiltYDeg: 84, maxTiltJitter: 5,  noiseXY: 0.018, noiseZ: 0.032 });
+    console.log(
+      `    ${label.padEnd(5)} | mod: stab=${(mod.stability * 100).toFixed(1)}% flip=${(mod.flipRate * 100).toFixed(1)}% dg=${(mod.degenRate * 100).toFixed(1)}% κ=${mod.condEff.toFixed(1)}` +
+      ` | ill(edge 84°): stab=${(ill.stability * 100).toFixed(1)}% flip=${(ill.flipRate * 100).toFixed(1)}% dg=${(ill.degenRate * 100).toFixed(1)}% κ=${ill.condEff.toFixed(1)}`
+    );
+    // Honest bound: moderate real-world rotation + jitter should stay >= 85% stable
+    assert.ok(mod.stability >= 0.85, `${label} moderate stability too low: ${(mod.stability * 100).toFixed(1)}%`);
+    // Honest bound: extreme edge-on (84±5°) must flag degeneracy on most frames
+    assert.ok(ill.degenRate >= 0.60, `${label} ill-conditioned edge-on should flag degeneracy, got ${(ill.degenRate * 100).toFixed(1)}%`);
+  }
+});
+
 console.log(`\nRan ${passed} JS replay tests — ALL OK (clips available: ${Object.keys(REPLAY_CLIPS).length})`);
