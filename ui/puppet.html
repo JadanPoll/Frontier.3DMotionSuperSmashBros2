@@ -518,7 +518,9 @@
       const pinchPx = Number($("pinchDist").value);
       const flick = Number($("flickSpd").value);
       const pts = { thumb: th, index: ix, middle: md, ring: rg };
-      const scale = Math.max(40, Math.hypot(ix.x - md.x, ix.y - md.y));
+      const scale = latestHand3d
+        ? Math.max(40, latestHand3d.palmScale * view.width * 0.65)
+        : Math.max(40, Math.hypot(ix.x - md.x, ix.y - md.y));
       const res = evaluateFingerCoords(coordMode, pts, { pinchPx, scale, hand3d: latestHand3d, neutral: window._personalNeutral || null });
 
       const exitA = !res.active.A && (coordMode !== "pinch" || Math.hypot(th.x - ix.x, th.y - ix.y) > pinchPx * 1.25);
@@ -528,8 +530,8 @@
       const sA = latches.A.update(res.active.A, exitA, now);
       const sB = latches.B.update(res.active.B, exitB, now);
       const sL = latches.L.update(res.active.L, exitL, now);
-      const speed = Math.hypot(ix.x - ix.px, ix.y - ix.py);
-      const sSm = latches.Smash.update(ix.found && speed > flick, speed < flick * 0.5, now);
+      const speed = (ix.found && ix.wasFound) ? Math.hypot(ix.x - ix.px, ix.y - ix.py) : 0;
+      const sSm = latches.Smash.update(ix.found && ix.wasFound && speed > flick && speed < 140, speed < flick * 0.5, now);
 
       setPill("pA", "sA", sA === "fire" ? "fire" : latches.A.latched ? "held_blocked" : "idle", "EDGE");
       setPill("pB", "sB", sB === "fire" ? "fire" : latches.B.latched ? "held_blocked" : "idle", "EDGE");
@@ -728,6 +730,7 @@
               const fs = [];
               DOTS.forEach((dot, i) => {
                 const tip = latestHandLm[TIP_INDICES[i]];
+                dot.wasFound = dot.found;
                 dot.px = dot.x; dot.py = dot.y;
                 dot.x = (1 - tip.x) * view.width; dot.y = tip.y * view.height; dot.found = true; found++;
                 if (mpWarmFrames < 12) fs[i] = sampleAvgHsv((1 - tip.x) * PROC_W, tip.y * PROC_H);
@@ -736,7 +739,7 @@
             } else {
               diag.noHandFrames++;
               latestHandLm = null;
-              DOTS.forEach((d) => d.found = false);
+              DOTS.forEach((d) => { d.wasFound = d.found; d.found = false; });
             }
           } else {
             latestHandLm = null;

@@ -168,6 +168,7 @@ export function evaluateFingerCoords(mode, pts, opts = {}) {
 
   if (mode === "rank_height") {
     const margin = opts.heightMargin ?? 0.38;
+    const ringMargin = opts.ringMargin ?? margin * 1.5; // Ring finger shares tendon with middle; require clearer lift
     const baseOff = opts.neutral?.rankOffsets || { A: 0, B: 0, L: 0 };
     const avgIdx = (middle.y + ring.y) * 0.5;
     const avgMid = (index.y + ring.y) * 0.5;
@@ -180,19 +181,20 @@ export function evaluateFingerCoords(mode, pts, opts = {}) {
     };
     const sorted = Object.entries(scores).sort((a, b) => b[1] - a[1]);
     const [topKey, topVal] = sorted[0];
-    const boundaryMargin = Math.max(0.01, Math.abs(topVal - margin));
+    const req = topKey === "L" ? ringMargin : margin;
+    const boundaryMargin = Math.max(0.01, Math.abs(topVal - req));
     const active = {
       A: topKey === "A" && topVal >= margin,
       B: topKey === "B" && topVal >= margin,
-      L: topKey === "L" && topVal >= margin,
+      L: topKey === "L" && topVal >= ringMargin,
     };
     return {
       mode,
       scores,
       active,
-      progress: clamp01(topVal / margin),
+      progress: clamp01(topVal / req),
       metric: { label: `${topKey} Δy`, value: topVal, margin: boundaryMargin },
-      degenerate: Math.abs(topVal - sorted[1][1]) < 0.08 && topVal >= margin * 0.65,
+      degenerate: Math.abs(topVal - sorted[1][1]) < 0.07 && topVal >= margin * 0.85,
     };
   }
 
@@ -204,7 +206,7 @@ export function evaluateFingerCoords(mode, pts, opts = {}) {
     const l2 = Math.hypot(v2[0], v2[1]);
     const den = l1 * l2;
     const deg = den < 1e-6 ? 0 : Math.acos(Math.max(-1, Math.min(1, (v1[0] * v2[0] + v1[1] * v2[1]) / den))) * (180 / Math.PI);
-    const degenerate = l1 / scale < 0.25 || l2 / scale < 0.25;
+    const degenerate = l1 / scale < 0.14 || l2 / scale < 0.14;
     // Generous NONE deadzone (>=118 deg) so a relaxed open hand never fires Shield by accident!
     const active = {
       A: !degenerate && deg < 62,
