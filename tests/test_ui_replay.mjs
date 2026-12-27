@@ -344,4 +344,24 @@ test("Full tier STARFISH open palm fires JUMP", () => {
   assert.ok(fired.includes("jump"), `Expected jump from STARFISH in [${fired}]`);
 });
 
+test("Flat extended SNAKE paddle (thumb parallel, high JAW/EXT like photo-2) stays SNAKE, never TEETH", () => {
+  const ev = new MotionEvaluator();
+  // Thumb tucked straight along palm (low thumbAbduct, zero pinchBlend -> high JAW distance from pure finger length!)
+  const lm = buildArticulatedHand({
+    curls: [0.01, 0.01, 0.01, 0.01],
+    splay: -0.45,
+    thumbAbduct: 0.0,
+    thumbCurl: 0.0,
+    rot: -Math.PI * 0.48,
+    wx: 0.50,
+    wy: 0.48,
+  });
+  for (let i = 0; i < 6; i++) {
+    ev.evaluateHands([lm], { appMode: "boxing", coordMode: "compass", tier: "standard", aspect: 1, now: i * 20 });
+  }
+  assert.ok(ev.boxState.ext >= 1.8, `Expected high EXT, got ${ev.boxState.ext.toFixed(2)}`);
+  assert.ok(ev.boxState.tAng < 34, `Expected low thumbAngle, got ${ev.boxState.tAng.toFixed(1)}°`);
+  assert.equal(ev.boxState.shape, "SNAKE", `Flat extended SNAKE became ${ev.boxState.shape} (jaw=${ev.boxState.jawGap.toFixed(2)}, tAng=${ev.boxState.tAng.toFixed(1)}°)`);
+});
+
 console.log(`\nRan ${passed} JS replay tests — ALL OK (clips available: ${Object.keys(REPLAY_CLIPS).length})`);

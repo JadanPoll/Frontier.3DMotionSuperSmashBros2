@@ -70,7 +70,7 @@ export class MotionEvaluator {
     this.pairState = { active: false, dist: 0, dot: 0, rel: "NONE" };
     this.imState = { locked: false, dir: "NONE", agree: 0, gap: 0, split: false, dx: 0, dy: 0 };
     this.boxState = {
-      shape: "IDLE", dir: "CENTER", jawGap: 0.5, topSpread: 0.4, ext: 1.7, flatY: 1.0,
+      shape: "IDLE", dir: "CENTER", jawGap: 0.5, topSpread: 0.4, ext: 1.7, tAng: 20, flatY: 1.0,
       ang: 0, dAng: 0, prevAng: null, prevStrideSign: 0, stride: 0,
       prevX: 0.5, lastMove: "READY", lastSpecialAt: -Infinity,
     };
@@ -308,18 +308,29 @@ export class MotionEvaluator {
     }
     const extRaw = (extSum * 0.25) / sc;
 
-    // EMA smoothing cuts real iPad MediaPipe jitter (jaw=0.077) down ~3x with minimal lag!
+    // 3D thumb abduction angle: angle between palm axis [0->9] and thumb ray [2->4].
+    // Finger-length-invariant! Flat SNAKE paddle (~10-28°) stays SNAKE even when EXT=2.1 & JAW=0.94!
+    const pv = [lmIso[9].x - w.x, lmIso[9].y - w.y, (lmIso[9].z || 0) - (w.z || 0)];
+    const tv = [lmIso[4].x - lmIso[2].x, lmIso[4].y - lmIso[2].y, (lmIso[4].z || 0) - (lmIso[2].z || 0)];
+    const pLen = Math.hypot(pv[0], pv[1], pv[2]);
+    const tLen = Math.hypot(tv[0], tv[1], tv[2]);
+    const tDot = (pv[0] * tv[0] + pv[1] * tv[1] + pv[2] * tv[2]) / Math.max(1e-6, pLen * tLen);
+    const tAngRaw = Math.acos(Math.max(-1, Math.min(1, tDot))) * (180 / Math.PI);
+
+    // EMA smoothing cuts real iPad MediaPipe jitter down ~3x with minimal lag!
     const alpha = 0.35;
     if (!this.boxSmooth) {
-      this.boxSmooth = { jaw: jawRaw, top: topRaw, ext: extRaw };
+      this.boxSmooth = { jaw: jawRaw, top: topRaw, ext: extRaw, tAng: tAngRaw };
     } else {
       this.boxSmooth.jaw += alpha * (jawRaw - this.boxSmooth.jaw);
       this.boxSmooth.top += alpha * (topRaw - this.boxSmooth.top);
       this.boxSmooth.ext += alpha * (extRaw - this.boxSmooth.ext);
+      this.boxSmooth.tAng += alpha * (tAngRaw - this.boxSmooth.tAng);
     }
     const jawGap = this.boxSmooth.jaw;
     const topSpread = this.boxSmooth.top;
     const ext = this.boxSmooth.ext;
+    const tAng = this.boxSmooth.tAng;
 
     // Wrist -> middle MCP mirrored angle for FIST rotational flick (Roll Forward / Backward)
     const ang = Math.atan2(lmIso[9].y - w.y, -(lmIso[9].x - w.x));
@@ -336,13 +347,12 @@ export class MotionEvaluator {
     const vx = -(wRaw.x - this.boxState.prevX);
     this.boxState.prevX = wRaw.x;
 
-    // Real-data calibrated shape classification (35k frames):
-    //   FIST:  ext p50=1.10 (most rotation-stable invariant!)
-    //   FISH:  jaw p50=0.21, ext p50=1.41
-    //   SNAKE: jaw p50=0.60 [0.55..0.66], ext p50=1.77
-    //   TEETH: jaw p50=0.82 [0.74..1.07], ext p50=1.94
+    // Real-data calibrated shape classification:
+    //   FIST:  ext < 1.24 (most rotation-stable invariant!)
+    //   FISH:  jaw < 0.30, ext >= 1.24
+    //   TEETH: thumb genuinely swung OUT (tAng >= 34°) AND tips separated (jaw >= 0.72)
+    //   SNAKE: extended paddle with thumb tucked parallel to palm (tAng < 36°), even at EXT=2.1!
     //   STAR:  wide open 5-finger palm (full tier only -> JUMP!)
-    // Note: FLAT_SHIELD (FLAT · L) removed — unreliable invariant.
     const prevShape = this.boxState.shape;
     const fistEnter = ext < 1.24;
     const fistStay = prevShape === "FIST" && ext < 1.38;
@@ -356,12 +366,12 @@ export class MotionEvaluator {
     const fishStay = prevShape === "FISH" && jawGap < 0.40 && topSpread < 0.54;
     const isFish = !isFist && !isStar && (fishEnter || fishStay);
 
-    // Wide deadband between SNAKE (<=0.68) and TEETH (>=0.80) kills real 0.077 jitter oscillation!
-    const teethEnter = jawGap >= 0.80;
-    const teethStay = prevShape === "TEETH" && jawGap >= 0.66;
+    // Thumb abduction angle kills the flat-extended-SNAKE -> false-TEETH bug (photo-2/photo-4)!
+    const teethEnter = tAng >= 34 && jawGap >= 0.72;
+    const teethStay = prevShape === "TEETH" && tAng >= 27 && jawGap >= 0.64;
     const isTeeth = !isFist && !isStar && !isFish && (teethEnter || teethStay);
 
-    const isSnakeRaw = !isFist && !isStar && !isFish && !isTeeth && jawGap <= 0.70 && topSpread < 0.42;
+    const isSnakeRaw = !isFist && !isStar && !isFish && !isTeeth && tAng < 36 && topSpread < 0.42;
 
     const rawShape = isFist ? "FIST"
       : isStar ? "STARFISH"
@@ -381,6 +391,7 @@ export class MotionEvaluator {
     this.boxState.jawGap = jawGap;
     this.boxState.topSpread = topSpread;
     this.boxState.ext = ext;
+    this.boxState.tAng = tAng;
     this.boxState.dir = this.compassState.dir;
     this.boxState.shape = activeShape;
 

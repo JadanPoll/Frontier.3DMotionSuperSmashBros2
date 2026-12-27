@@ -220,13 +220,16 @@ export function drawBoxingHud(ctx, boxState, tier = "standard") {
     ctx.fillStyle = "#f8fafc";
     ctx.fillText(`${label} ${val.toFixed(2)}`, x + 6, y + 12);
   };
-  const jawCol = boxState.jawGap < 0.30 ? "#2dd4bf" : boxState.jawGap >= 0.80 ? "#c084fc" : "#4ade80";
+  const jawCol = boxState.jawGap < 0.30 ? "#2dd4bf" : boxState.jawGap >= 0.72 ? "#c084fc" : "#4ade80";
   const topCol = boxState.topSpread < 0.42 ? "#4ade80" : "#f59e0b";
   const extVal = boxState.ext ?? 1.7;
   const extCol = extVal < 1.24 ? "#94a3b8" : "#4ade80";
-  drawMeter(168, 98, 156, "JAW", boxState.jawGap, 1.4, [0.30, 0.80], jawCol);
-  drawMeter(334, 98, 156, "TOP", boxState.topSpread, 0.9, [0.42], topCol);
-  drawMeter(500, 98, 156, "EXT", extVal, 2.2, [1.24], extCol);
+  const tAngVal = boxState.tAng ?? 20;
+  const angCol = tAngVal >= 34 ? "#c084fc" : "#4ade80";
+  drawMeter(168, 98, 120, "JAW", boxState.jawGap, 1.4, [0.30, 0.72], jawCol);
+  drawMeter(294, 98, 114, "TOP", boxState.topSpread, 0.9, [0.42], topCol);
+  drawMeter(414, 98, 114, "EXT", extVal, 2.2, [1.24], extCol);
+  drawMeter(534, 98, 120, "ANG°", tAngVal, 90, [34], angCol);
   ctx.restore();
 }
 
