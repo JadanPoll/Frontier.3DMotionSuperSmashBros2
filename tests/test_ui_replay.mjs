@@ -405,4 +405,19 @@ test("Ground-tap jiggle (full tier) fires WALK (pinch) and DASH (open starfish)"
   assert.ok(fired.some((m) => m === "dash_r" || m === "dash_l"), `Expected dash on open ground tap in [${fired}]`);
 });
 
+test("Piano-tap finger vibration on ground emits continuous WALK steps without exiting ground", () => {
+  const ev = new MotionEvaluator();
+  let steps = 0;
+  let now = 0;
+  // Stay continuously in the ground zone (wy = 0.72..0.75) vibrating fingertips!
+  for (let i = 0; i < 16; i++) {
+    now += 40;
+    const wy = 0.72 + (i % 2 === 0 ? 0.0 : 0.03);
+    const lm = buildArticulatedHand({ ...NAMED_POSES.fish, wx: 0.50, wy });
+    const r = ev.evaluateHands([lm], { appMode: "boxing", coordMode: "compass", tier: "full", aspect: 1, now });
+    steps += r.moves.filter((m) => m.id === "walk_r" || m.id === "walk_l" || m.id === "dash_r" || m.id === "dash_l").length;
+  }
+  assert.ok(steps >= 3, `Expected >= 3 continuous piano-tap movement steps, got ${steps}`);
+});
+
 console.log(`\nRan ${passed} JS replay tests — ALL OK (clips available: ${Object.keys(REPLAY_CLIPS).length})`);

@@ -412,13 +412,25 @@ export class MotionEvaluator {
       if (sign !== 0) this.boxState.prevStrideSign = sign;
     }
 
-    // Full tier: Ground-Tap Jiggle (hand dipping into bottom ground zone) -> Walk (pinch) / Dash (open)!
-    // Keeps intended down-attacks in the AIR completely separated from ground walk/dash taps.
-    const tipMaxY = Math.max(lm[8].y, lm[12].y, lm[16].y, lm[20].y);
-    const inGround = tipMaxY >= 0.72;
+    // Full tier: Ground / Near-Ground Piano-Tap Movement!
+    // Works both when fingers enter the ground OR while continuously vibrating/tapping
+    // fingertips like playing the piano right on/barely above the ground line.
+    const tipYs = [lm[8].y, lm[12].y, lm[16].y, lm[20].y];
+    const tipMaxY = Math.max(...tipYs);
+    const inGround = tipMaxY >= 0.64;
     const wasInGround = !!this.boxState.inGround;
+    let tipVib = 0;
+    if (this.boxState.prevTipYs) {
+      for (let i = 0; i < 4; i++) tipVib += Math.abs(tipYs[i] - this.boxState.prevTipYs[i]);
+      tipVib *= 0.25;
+    }
+    this.boxState.prevTipYs = tipYs;
     this.boxState.inGround = inGround;
-    if (tier === "full" && inGround && !wasInGround) {
+    this.boxState.tipVib = tipVib;
+
+    const enteredGround = inGround && !wasInGround;
+    const pianoTap = inGround && tipVib > 0.008 && (now - (this.boxState.lastGroundTapAt ?? -Infinity)) >= 120;
+    if (tier === "full" && (enteredGround || pianoTap)) {
       this.boxState.lastGroundTapAt = now;
       const isOpenTap = topSpread >= 0.45 && ext >= 1.65;
       const facingRight = (this.compassState.dx >= -0.10);
