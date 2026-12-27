@@ -204,7 +204,7 @@
           <span id="pL" class="key-pill">L<small>HOLD</small></span>
           <span id="pSmash" class="key-pill">⚡<small>FLICK</small></span>
         </div>
-        <span id="degenBadge" class="mono muted"><strong id="foundCount">4/4</strong></span>
+        <span class="mono muted"><span id="degenBadge"></span> · <strong id="foundCount">4/4</strong></span>
       </div>
 
       <div class="strip">
@@ -280,26 +280,50 @@
     const proc = $("proc"), pctx = proc.getContext("2d", { willReadFrequently: true });
     const video = $("video");
 
-    // ---- Diagnostics Ring Buffer & Global Error Capture ----
+    // ---- Diagnostics Ring Buffer & Compressed Pose Telemetry ----
+    const mkStat = () => ({ n: 0, sum: 0, min: Infinity, max: -Infinity });
+    const pushStat = (st, v) => { st.n++; st.sum += v; if (v < st.min) st.min = v; if (v > st.max) st.max = v; };
+    const fmtStat = (st) => st.n ? { n: st.n, avg: Number((st.sum / st.n).toFixed(2)), min: Number(st.min.toFixed(2)), max: Number(st.max.toFixed(2)) } : null;
+
     const diag = {
-      logs: [],
+      logs: [],       // Deduplicated logs: { level, msg, count, firstT, lastT }
+      events: [],     // Meaningful pose/input transitions (last 20)
       errors: 0,
       lastError: null,
       tickCount: 0,
       mpFrames: 0,
       mpDetections: 0,
+      noHandFrames: 0,
+      degenFrames: 0,
       lastMpMs: 0,
       lastTrackMs: 0,
       mpDelegate: null,
+      mpMsStat: mkStat(),
+      facingStat: mkStat(),
+      triggers: { A: 0, B: 0, L: 0, Smash: 0 },
+      heldBlocked: { A: 0, B: 0 },
+      byCoord: {},
     };
     function diagLog(level, msg) {
-      diag.logs.push({ t: Math.round(performance.now()), level, msg: String(msg) });
-      if (diag.logs.length > 30) diag.logs.shift();
+      const m = String(msg);
+      const t = Math.round(performance.now());
+      const prev = diag.logs[diag.logs.length - 1];
+      if (prev && prev.level === level && prev.msg === m) {
+        prev.count++;
+        prev.lastT = t;
+      } else {
+        diag.logs.push({ level, msg: m, count: 1, firstT: t, lastT: t });
+        if (diag.logs.length > 25) diag.logs.shift();
+      }
       if (level === "error") {
         diag.errors++;
-        diag.lastError = String(msg);
+        diag.lastError = m;
         $("diagBtn").classList.add("err");
       }
+    }
+    function recordPoseEvent(kind, detail) {
+      diag.events.push({ t: Math.round(performance.now()), mode: coordMode, kind, detail });
+      if (diag.events.length > 20) diag.events.shift();
     }
     window.addEventListener("error", (e) => diagLog("error", `window.error: ${e.message}`));
     window.addEventListener("unhandledrejection", (e) => diagLog("error", `unhandledrejection: ${e.reason?.message || e.reason}`));
@@ -307,7 +331,7 @@
     function buildDiagReport() {
       const vt = stream && stream.getVideoTracks ? stream.getVideoTracks()[0] : null;
       return JSON.stringify({
-        version: window.SMASH_VERSION || "2.7.0",
+        version: window.SMASH_VERSION || "2.8.0",
         url: location.href,
         userAgent: navigator.userAgent,
         viewport: `${window.innerWidth}x${window.innerHeight}`,
@@ -330,7 +354,18 @@
           mpFrames: diag.mpFrames,
           mpWarmFrames,
           mpDetections: diag.mpDetections,
-          lastMpMs: Number(diag.lastMpMs.toFixed(2)),
+          noHandFrames: diag.noHandFrames,
+          detectRate: diag.mpFrames ? Number((diag.mpDetections / diag.mpFrames).toFixed(2)) : null,
+          mpMs: fmtStat(diag.mpMsStat),
+          palmFacing: fmtStat(diag.facingStat),
+        },
+        poseStats: {
+          degenFrames: diag.degenFrames,
+          degenRate: diag.tickCount ? Number((diag.degenFrames / diag.tickCount).toFixed(3)) : 0,
+          triggers: diag.triggers,
+          heldBlocked: diag.heldBlocked,
+          byCoord: diag.byCoord,
+          recentEvents: diag.events,
         },
         perf: {
           tickCount: diag.tickCount,
@@ -342,11 +377,27 @@
       }, null, 2);
     }
 
+    function flashCopyOk() {
+      const btn = $("diagBtn");
+      const oldText = btn.textContent;
+      btn.classList.remove("err");
+      btn.classList.add("live");
+      btn.textContent = "✓";
+      const strip = $("causeEffect");
+      strip.textContent = "Copied diagnostics JSON ✓";
+      strip.style.color = "var(--ok)";
+      setTimeout(() => {
+        btn.classList.remove("live");
+        btn.textContent = oldText;
+        if (diag.errors > 0) btn.classList.add("err");
+      }, 1600);
+    }
+
     async function copyDiagnostics() {
       const text = buildDiagReport();
       try {
         await navigator.clipboard.writeText(text);
-        logCause("Diagnostics copied to clipboard!", "var(--ok)");
+        flashCopyOk();
       } catch {
         $("diagText").value = text;
         $("diagModal").classList.remove("hidden");
@@ -358,7 +409,7 @@
     $("selectDiagBtn").onclick = () => {
       $("diagText").select();
       document.execCommand?.("copy");
-      logCause("Copied!", "var(--ok)");
+      flashCopyOk();
       $("diagModal").classList.add("hidden");
     };
 
@@ -489,19 +540,29 @@
       $("pLeft").className = "key-pill" + (th.found && ix.found && dx < -125 ? " hold-on" : "");
       $("pRight").className = "key-pill" + (th.found && ix.found && dx > 125 ? " hold-on" : "");
 
+      const cStat = diag.byCoord[coordMode] || (diag.byCoord[coordMode] = { frames: 0, fires: 0, degen: 0 });
+      cStat.frames++;
+      if (sA === "held_blocked") diag.heldBlocked.A++;
+      if (sB === "held_blocked") diag.heldBlocked.B++;
+      if (res.degenerate) { diag.degenFrames++; cStat.degen++; }
+
       if (sA === "fire") {
+        diag.triggers.A++; cStat.fires++; recordPoseEvent("FIRE", `${res.metric.label}=${res.metric.value.toFixed(1)} -> A`);
         addPulse(ix.x, ix.y, "#22c55e", "A · JAB");
         logCause(`${res.metric.label} → A · JAB (edge)`, "var(--ok)");
         emitBusEvent({ type: "move", moveId: "jab", source: `${coordMode}:A`, latencyMs: trackMode === "mp" ? 48 : 34 });
       } else if (sB === "fire") {
+        diag.triggers.B++; cStat.fires++; recordPoseEvent("FIRE", `${res.metric.label}=${res.metric.value.toFixed(1)} -> B`);
         addPulse(md.x, md.y, "#e879f9", "B · UP+B");
         logCause(`${res.metric.label} → B · UP+B (edge)`, "var(--ok)");
         emitBusEvent({ type: "move", moveId: "upper", source: `${coordMode}:B`, latencyMs: trackMode === "mp" ? 54 : 38 });
       } else if (sL === "fire") {
+        diag.triggers.L++; cStat.fires++; recordPoseEvent("FIRE", `${res.metric.label}=${res.metric.value.toFixed(1)} -> L`);
         addPulse(rg.x, rg.y, "#38bdf8", "L · SHIELD");
         logCause(`${res.metric.label} → L · SHIELD`, "var(--accent)");
         emitBusEvent({ type: "move", moveId: "guard", source: `${coordMode}:L`, latencyMs: 32 });
       } else if (sSm === "fire") {
+        diag.triggers.Smash++; cStat.fires++; recordPoseEvent("FLICK", `spd=${Math.round(speed)}`);
         addPulse(ix.x, ix.y, "#f59e0b", "⚡ SMASH");
         logCause(`Speed ${Math.round(speed)}px/f → ⚡ F-SMASH`, "var(--warn)");
         emitBusEvent({ type: "move", moveId: "fsmash", source: "flick", latencyMs: 36 });
@@ -657,11 +718,13 @@
             const tM = performance.now();
             const res = handLandmarker.detectForVideo(video, tM);
             diag.lastMpMs = performance.now() - tM;
+            pushStat(diag.mpMsStat, diag.lastMpMs);
             found = 0;
             if (res.landmarks && res.landmarks[0]) {
               diag.mpDetections++;
               latestHandLm = res.landmarks[0];
               latestHand3d = analyzeHand3D(latestHandLm);
+              pushStat(diag.facingStat, latestHand3d.facing);
               const fs = [];
               DOTS.forEach((dot, i) => {
                 const tip = latestHandLm[TIP_INDICES[i]];
@@ -671,6 +734,7 @@
               });
               if (mpWarmFrames < 12) { mpSamples.push(fs); mpWarmFrames++; if (mpWarmFrames === 12) tryHandoff(); }
             } else {
+              diag.noHandFrames++;
               latestHandLm = null;
               DOTS.forEach((d) => d.found = false);
             }
