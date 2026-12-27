@@ -185,6 +185,7 @@
         <button class="btn mode on" data-mode="fingers">🤏 Fingers</button>
         <button class="btn mode" data-mode="body">🧍 Body</button>
         <button class="btn mode" data-mode="zones">🎯 Zones</button>
+        <button class="btn mode" data-mode="boxing">🥊 Box</button>
         <button class="btn mode" data-mode="jutsu">🔥 Jutsu</button>
       </div>
       <div class="row">
@@ -228,6 +229,7 @@
         <button class="pad-btn" data-move="jab" id="padA">A<small>JAB</small></button>
         <button class="pad-btn" data-move="upper" id="padB">B<small>UP+B</small></button>
         <button class="pad-btn" data-move="guard" id="padL">L<small>SHIELD</small></button>
+        <button class="pad-btn" data-move="grab" id="padZ">Z<small>GRAB</small></button>
         <button class="pad-btn" data-move="fsmash" id="padS">⚡<small>SMASH</small></button>
         <button class="pad-btn fire" data-move="fireball" id="padF">🔥<small>JUTSU</small></button>
         <button class="pad-btn thunder" data-move="chidori" id="padC">🌩<small>CHIDORI</small></button>
@@ -322,12 +324,20 @@
     const video = $("video");
 
     const MOVES = {
-      jab:      { id: "jab",      name: "JAB",      dmg: 9,  kb: 6,  color: "#22c55e", ms: 46, pad: "padA" },
-      upper:    { id: "upper",    name: "UP+B",     dmg: 18, kb: 12, color: "#a855f7", ms: 54, pad: "padB" },
-      guard:    { id: "guard",    name: "SHIELD",   dmg: 0,  kb: 0,  color: "#38bdf8", ms: 34, shield: true, pad: "padL" },
-      fsmash:   { id: "fsmash",   name: "F-SMASH",  dmg: 22, kb: 15, color: "#f59e0b", ms: 62, pad: "padS" },
+      jab:      { id: "jab",      name: "JAB",       dmg: 9,  kb: 6,  color: "#22c55e", ms: 46, pad: "padA" },
+      ftilt:    { id: "ftilt",    name: "F-TILT →",  dmg: 12, kb: 9,  color: "#4ade80", ms: 48, pad: "padA" },
+      utilt:    { id: "utilt",    name: "U-TILT ↑",  dmg: 11, kb: 8,  color: "#4ade80", ms: 48, pad: "padA" },
+      dtilt:    { id: "dtilt",    name: "D-TILT ↓",  dmg: 10, kb: 7,  color: "#4ade80", ms: 46, pad: "padA" },
+      upper:    { id: "upper",    name: "UP+B",      dmg: 18, kb: 12, color: "#a855f7", ms: 54, pad: "padB" },
+      nspec:    { id: "nspec",    name: "NEUT-B",    dmg: 15, kb: 10, color: "#c084fc", ms: 58, pad: "padB" },
+      sideb:    { id: "sideb",    name: "SIDE-B →",  dmg: 19, kb: 14, color: "#c084fc", ms: 60, dashHit: true, pad: "padB" },
+      downb:    { id: "downb",    name: "DOWN-B ↓",  dmg: 16, kb: 11, color: "#a855f7", ms: 56, pad: "padB" },
+      guard:    { id: "guard",    name: "SHIELD",    dmg: 0,  kb: 0,  color: "#38bdf8", ms: 34, shield: true, pad: "padL" },
+      roll:     { id: "roll",     name: "ROLL",      dmg: 0,  kb: 0,  color: "#7dd3fc", ms: 36, shield: true, pad: "padL" },
+      grab:     { id: "grab",     name: "GRAB (Z)",  dmg: 13, kb: 10, color: "#2dd4bf", ms: 50, pad: "padZ" },
+      fsmash:   { id: "fsmash",   name: "F-SMASH",   dmg: 22, kb: 15, color: "#f59e0b", ms: 62, pad: "padS" },
       fireball: { id: "fireball", name: "FIREBALL!", dmg: 26, kb: 16, color: "#f97316", ms: 70, proj: "🔥", pad: "padF" },
-      chidori:  { id: "chidori",  name: "CHIDORI!", dmg: 34, kb: 22, color: "#38bdf8", ms: 64, dashHit: true, pad: "padC" },
+      chidori:  { id: "chidori",  name: "CHIDORI!",  dmg: 34, kb: 22, color: "#38bdf8", ms: 64, dashHit: true, pad: "padC" },
     };
 
     const JUTSU_RECIPES = [
@@ -377,8 +387,16 @@
       split: false,
       dx: 0, dy: 0,
     };
+    const boxState = {
+      shape: "IDLE",      // "FISH" | "STARFISH" | "SNAKE" | "FLAT_SHIELD" | "IDLE"
+      dir: "CENTER",
+      pinch: 1.0,
+      flatY: 1.0,
+      prevX: 0.5,
+      lastMove: "READY",
+    };
 
-    let appMode = "fingers"; // "fingers" | "body" | "zones" | "jutsu"
+    let appMode = "fingers"; // "fingers" | "body" | "zones" | "boxing" | "jutsu"
     let zonesInput = "hands"; // "hands" | "body"
     let sfxOn = true, botMs = 220, combo = 0, comboTimer = null;
     let hitstop = 0, shake = 0;
@@ -693,6 +711,157 @@
       ];
     }
 
+    // 100% transparent, auditable drift visualization: fixed HOME dot -> dashed tether -> live ZERO crosshair + numeric offset!
+    function drawRestZeroAudit() {
+      const hx = 120 + (1 - 0.5) * 470, hy = 74 + 0.5 * 316;
+      const rx = 120 + (1 - restCenter.x) * 470, ry = 74 + restCenter.y * 316;
+      const offX = restCenter.x - 0.5, offY = restCenter.y - 0.5;
+      const drift = Math.hypot(offX, offY);
+      const col = drift > 0.05 ? "#f59e0b" : "#94a3b8";
+
+      ctx.save();
+      // Fixed HOME dot at true camera center
+      ctx.fillStyle = "rgba(148,163,184,0.45)";
+      ctx.beginPath(); ctx.arc(hx, hy, 4, 0, Math.PI * 2); ctx.fill();
+      ctx.font = "700 9px ui-monospace, monospace"; ctx.textAlign = "center";
+      ctx.fillStyle = "rgba(148,163,184,0.55)";
+      ctx.fillText("HOME", hx, hy + 13);
+
+      // Dashed tether vector from HOME -> live ZERO
+      if (drift > 0.008) {
+        ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.setLineDash([5, 4]);
+        ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(rx, ry); ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      // Live ZERO crosshair + pulsing ring when actively adapting
+      ctx.strokeStyle = col; ctx.lineWidth = drift > 0.05 ? 2.2 : 1.5;
+      ctx.beginPath();
+      ctx.moveTo(rx - 11, ry); ctx.lineTo(rx + 11, ry);
+      ctx.moveTo(rx, ry - 11); ctx.lineTo(rx, ry + 11);
+      ctx.stroke();
+      ctx.beginPath(); ctx.arc(rx, ry, 7 + (drift > 0.05 ? 3 : 0), 0, Math.PI * 2); ctx.stroke();
+
+      // Exact live numeric drift offset readout
+      const fmt = (n) => (n >= 0 ? "+" : "") + n.toFixed(2);
+      const label = `ZERO ${fmt(-offX)},${fmt(offY)}${drift > 0.05 ? " · DRIFT" : ""}`;
+      ctx.font = "800 10px ui-monospace, monospace"; ctx.textAlign = "left";
+      ctx.fillStyle = "rgba(8,13,24,0.78)";
+      ctx.fillRect(rx + 12, ry - 9, 134, 16);
+      ctx.fillStyle = col;
+      ctx.fillText(label, rx + 16, ry + 3);
+      ctx.restore();
+    }
+
+    const boxLatches = {
+      a: new EdgeLatch("box_a", { mode: "tap", cooldownMs: 170 }),
+      b: new EdgeLatch("box_b", { mode: "tap", cooldownMs: 220 }),
+      z: new EdgeLatch("box_z", { mode: "tap", cooldownMs: 260 }),
+      shield: new EdgeLatch("box_shield", { mode: "hold", cooldownMs: 90 }),
+      roll: new EdgeLatch("box_roll", { mode: "tap", cooldownMs: 320 }),
+      smash: new EdgeLatch("box_smash", { mode: "tap", cooldownMs: 340 }),
+    };
+
+    // ---- Full Smash Bros Shadow Finger Boxing Set ----
+    // 🐟 FISH (bunched) = A attacks | ⭐ STARFISH (spread) = B specials
+    // 🐍 SNAKE (3D C-pinch) = Z Grab | 🛡 FLAT LOW RAIL = L Shield (+ flick = Roll)
+    function evaluateBoxingHand(lm, h3, ms, now) {
+      const w = lm[0];
+      const sc = Math.max(0.05, h3?.palmScale || Math.hypot(lm[9].x - w.x, lm[9].y - w.y));
+      // 3D C-Pinch ("SNAKE"): thumb tip [4] near index [8] or middle [12]
+      const d48 = Math.hypot(lm[4].x - lm[8].x, lm[4].y - lm[8].y, (lm[4].z - lm[8].z) * 0.5) / sc;
+      const d412 = Math.hypot(lm[4].x - lm[12].x, lm[4].y - lm[12].y, (lm[4].z - lm[12].z) * 0.5) / sc;
+      const pinch = Math.min(d48, d412);
+      // Flat pancake vertical thickness across all 5 fingertips
+      const ys = HAND_TIPS.map((i) => lm[i].y);
+      const flatY = (Math.max(...ys) - Math.min(...ys)) / sc;
+      // Mirror-relative horizontal velocity for Roll / Smash
+      const vx = -(w.x - boxState.prevX);
+      boxState.prevX = w.x;
+
+      const isLow = w.y >= restCenter.y + 0.14;
+      const isFlatShield = isLow && (flatY < 0.34 || w.y >= restCenter.y + 0.22);
+      const isSnake = !isFlatShield && pinch < 0.34;
+      const isStarfish = !isFlatShield && !isSnake && compassState.cohesion === "SPREAD";
+      const isFish = !isFlatShield && !isSnake && !isStarfish && compassState.cohesion === "BUNCHED";
+
+      boxState.pinch = pinch;
+      boxState.flatY = flatY;
+      boxState.dir = compassState.dir;
+      boxState.shape = isFlatShield ? "FLAT_SHIELD" : isSnake ? "SNAKE" : isStarfish ? "STARFISH" : isFish ? "FISH" : "IDLE";
+
+      // 1. Flat Low Shield (L) + Flick Roll
+      const stL = boxLatches.shield.update(isFlatShield, !isFlatShield, now);
+      if (stL === "fire") {
+        boxState.lastMove = "SHIELD";
+        triggerMove("guard", "box:FLAT_SHIELD", Math.round(ms + 22));
+      } else if (stL === "held") {
+        state.p.shield = Math.max(state.p.shield, 12);
+        const stR = boxLatches.roll.update(Math.abs(vx) > 0.045, Math.abs(vx) < 0.02, now);
+        if (stR === "fire") {
+          boxState.lastMove = "ROLL";
+          triggerMove("roll", "box:ROLL", Math.round(ms + 26));
+        }
+      }
+      if (isFlatShield) return; // Suppress all attacks while shielding flat on the rail!
+
+      // 2. Snake / C-Pinch Grab (Z)
+      const stZ = boxLatches.z.update(isSnake, pinch > 0.44, now);
+      if (stZ === "fire") {
+        boxState.lastMove = "GRAB (Z)";
+        triggerMove("grab", "box:SNAKE_GRAB", Math.round(ms + 26));
+      }
+
+      // 3. Starfish (5-finger open SPREAD) = B Specials (slower, unmistakable!)
+      const stB = boxLatches.b.update(isStarfish, compassState.spread < 0.50, now);
+      if (stB === "fire") {
+        const mv = compassState.dir === "UP" ? "upper"
+          : compassState.dir === "DOWN" ? "downb"
+          : compassState.dir === "RIGHT" ? "sideb" : "nspec";
+        boxState.lastMove = MOVES[mv].name;
+        triggerMove(mv, `box:STAR_${compassState.dir}`, Math.round(ms + 30));
+      }
+
+      // 4. Fish (BUNCHED) = Fast A Attacks (Jab / Tilts / F-Smash!)
+      const isFastSweep = isFish && vx > 0.055;
+      const stS = boxLatches.smash.update(isFastSweep, vx < 0.02, now);
+      if (stS === "fire") {
+        boxState.lastMove = "F-SMASH";
+        triggerMove("fsmash", "box:FISH_SWEEP", Math.round(ms + 24));
+        return;
+      }
+      const stA = boxLatches.a.update(isFish, !isFish, now);
+      if (stA === "fire") {
+        const mv = compassState.dir === "UP" ? "utilt"
+          : compassState.dir === "DOWN" ? "dtilt"
+          : compassState.dir === "RIGHT" ? "ftilt" : "jab";
+        boxState.lastMove = MOVES[mv].name;
+        triggerMove(mv, `box:FISH_${compassState.dir}`, Math.round(ms + 22));
+      }
+    }
+
+    function drawBoxingHud() {
+      const arrows = { UP: "↑", DOWN: "↓", LEFT: "←", RIGHT: "→", CENTER: "●" };
+      const glyph = boxState.shape === "FISH" ? "🐟 FISH · A"
+        : boxState.shape === "STARFISH" ? "⭐ STARFISH · B"
+        : boxState.shape === "SNAKE" ? "🐍 SNAKE · Z"
+        : boxState.shape === "FLAT_SHIELD" ? "🛡 FLAT · L" : "● REST";
+      const col = boxState.shape === "FISH" ? "#4ade80"
+        : boxState.shape === "STARFISH" ? "#c084fc"
+        : boxState.shape === "SNAKE" ? "#2dd4bf"
+        : boxState.shape === "FLAT_SHIELD" ? "#38bdf8" : "#94a3b8";
+
+      ctx.save();
+      ctx.fillStyle = "rgba(8,13,24,0.84)";
+      ctx.fillRect(166, 62, 290, 32);
+      ctx.strokeStyle = col; ctx.lineWidth = 2;
+      ctx.strokeRect(166, 62, 290, 32);
+      ctx.font = "800 13px ui-monospace, monospace"; ctx.textAlign = "left";
+      ctx.fillStyle = col;
+      ctx.fillText(`${glyph} ${arrows[boxState.dir] || "●"} → ${boxState.lastMove}`, 178, 83);
+      ctx.restore();
+    }
+
     function getBodyTransform(x, y, lm) {
       const hasFullLegs = isLmVis(lm[25], 0.55) && isLmVis(lm[26], 0.55) && isLmVis(lm[27], 0.5) && isLmVis(lm[28], 0.5);
       const lh = lm[23], rh = lm[24];
@@ -784,13 +953,8 @@
       ctx.fillText(smArmed ? "⚡ GO!" : "SMASH", z.smash.cx, z.smash.cy + 4);
       ctx.restore();
 
-      // 4. Adaptive resting-zero crosshair (shows live drift/anti-camp re-zeroing!)
-      const rx = 120 + (1 - restCenter.x) * 470;
-      const ry = 74 + restCenter.y * 316;
-      ctx.save();
-      ctx.strokeStyle = "rgba(148,163,184,0.35)"; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.moveTo(rx - 9, ry); ctx.lineTo(rx + 9, ry); ctx.moveTo(rx, ry - 9); ctx.lineTo(rx, ry + 9); ctx.stroke();
-      ctx.restore();
+      // 4. Transparent auditable restCenter drift tether (HOME -> ZERO + numeric offset!)
+      drawRestZeroAudit();
 
       // 5. Probe cursor halos (exact touch points)
       for (const [px, py] of s.probes) {
@@ -1116,7 +1280,7 @@
         }
       } else if (liveHandLm) {
         const blowUp = appMode === "fingers" || appMode === "jutsu";
-        const pt = appMode === "zones"
+        const pt = (appMode === "zones" || appMode === "boxing")
           ? (i) => mapZonePoint(liveHandLm[i], liveHandLm[0])
           : (i) => {
               const p9 = liveHandLm[9];
@@ -1463,6 +1627,9 @@
           zoneState.jab.scale = Math.min(1.0, zoneState.jab.scale + 0.0022);
           zoneState.smash.scale = Math.min(1.0, zoneState.smash.scale + 0.0018);
           drawStageZones();
+        } else if (appMode === "boxing") {
+          drawRestZeroAudit();
+          drawBoxingHud();
         }
 
         // Optional crisp PiP webcam corner
