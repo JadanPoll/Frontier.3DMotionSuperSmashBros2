@@ -281,6 +281,10 @@
       <span>Show webcam PiP on stage</span>
       <input id="pipToggle" type="checkbox" checked />
     </label>
+    <label style="flex-direction:row; justify-content:space-between; align-items:center;">
+      <span>Ghost hand silhouette (minimal)</span>
+      <input id="ghostToggle" type="checkbox" />
+    </label>
     <hr style="border:none; border-top:1px solid var(--line); width:100%;" />
     <button id="resetMatchBtn" class="btn">↺ Reset Match</button>
     <button id="resetTelBtn" class="btn">🗑 Clear Saved Telemetry</button>
@@ -334,12 +338,14 @@
     const FLOOR_Y = 366;
     const STAGE_ZONES = {
       shield: { x1: 140, x2: 530, yTop: 336, yBot: 378 },
-      jab:    { cx: 500, cy: 256, r: 46 },
+      jab:    { cx: 478, cy: 256, r: 46 },
+      smash:  { cx: 604, cy: 256, r: 42 },
       upper:  { x1: 140, x2: 530, yLine: 152 },
     };
     const zoneState = {
       shield: { prox: 0, active: false, flash: 0 },
-      jab:    { prox: 0, active: false, flash: 0 },
+      jab:    { prox: 0, active: false, flash: 0, scale: 1.0 },
+      smash:  { prox: 0, active: false, flash: 0, scale: 1.0, armedAt: 0 },
       upper:  { prox: 0, active: false, flash: 0 },
       probes: [],
     };
@@ -735,19 +741,38 @@
       ctx.fillText("▼ SHIELD", z.shield.x1 + 8, FLOOR_Y - barH - 6);
       ctx.restore();
 
-      // 3. Strike Target Orb (Touch / Cross to Jab!)
+      // 3. Strike Target Orb (Touch / Cross to Jab — shrinks on spam, heals on rest!)
       ctx.save();
       const jbGlow = Math.max(s.jab.prox, s.jab.flash);
-      const orbR = z.jab.r + s.jab.flash * 16 + s.jab.prox * 6;
+      const jabR = z.jab.r * s.jab.scale;
+      const orbR = jabR + s.jab.flash * 14 + s.jab.prox * 5;
       ctx.beginPath(); ctx.arc(z.jab.cx, z.jab.cy, orbR, 0, Math.PI * 2);
       ctx.fillStyle = s.jab.active || s.jab.flash > 0.2 ? "rgba(34,197,94,0.42)" : `rgba(34,197,94,${0.08 + jbGlow * 0.28})`;
       ctx.fill();
       ctx.strokeStyle = s.jab.active || s.jab.flash > 0.2 ? "#bbf7d0" : `rgba(74,222,128,${0.45 + jbGlow * 0.5})`;
       ctx.lineWidth = 2.5 + jbGlow * 3;
       ctx.stroke();
-      ctx.font = "800 12px ui-monospace, monospace"; ctx.textAlign = "center";
+      ctx.font = "800 11px ui-monospace, monospace"; ctx.textAlign = "center";
       ctx.fillStyle = s.jab.active ? "#bbf7d0" : "#4ade80";
       ctx.fillText("JAB", z.jab.cx, z.jab.cy + 4);
+      ctx.restore();
+
+      // 3b. Smash Bubble (right of JAB — MUST wind up left of JAB & sweep rapidly in!)
+      ctx.save();
+      const smArmed = s.smash.armedAt > 0 && (performance.now() - s.smash.armedAt < 650);
+      const smGlow = Math.max(s.smash.prox, s.smash.flash, smArmed ? 0.55 : 0);
+      const smashR = z.smash.r * s.smash.scale + s.smash.flash * 16 + s.smash.prox * 5;
+      ctx.beginPath(); ctx.arc(z.smash.cx, z.smash.cy, smashR, 0, Math.PI * 2);
+      ctx.fillStyle = s.smash.active || s.smash.flash > 0.2 ? "rgba(245,158,11,0.45)" : `rgba(245,158,11,${0.06 + smGlow * 0.22})`;
+      ctx.fill();
+      if (!smArmed && s.smash.flash < 0.2) ctx.setLineDash([6, 5]);
+      ctx.strokeStyle = smArmed || s.smash.flash > 0.2 ? "#fde047" : `rgba(245,158,11,${0.38 + smGlow * 0.45})`;
+      ctx.lineWidth = smArmed ? 3.5 : 2 + smGlow * 2;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.font = "800 11px ui-monospace, monospace"; ctx.textAlign = "center";
+      ctx.fillStyle = smArmed ? "#fef08a" : "#f59e0b";
+      ctx.fillText(smArmed ? "⚡ GO!" : "SMASH", z.smash.cx, z.smash.cy + 4);
       ctx.restore();
 
       // 4. Probe cursor halos (exact touch points)
@@ -761,11 +786,13 @@
       }
     }
 
+    const smashZoneLatch = new EdgeLatch("smash_zone", { mode: "tap", cooldownMs: 360 });
+
     function evaluateZones(probes, ms, now) {
       zoneState.probes = probes;
       if (!probes.length) {
-        zoneState.shield.prox = zoneState.jab.prox = zoneState.upper.prox = 0;
-        zoneState.shield.active = zoneState.jab.active = zoneState.upper.active = false;
+        zoneState.shield.prox = zoneState.jab.prox = zoneState.smash.prox = zoneState.upper.prox = 0;
+        zoneState.shield.active = zoneState.jab.active = zoneState.smash.active = zoneState.upper.active = false;
         return;
       }
       const z = STAGE_ZONES;
@@ -789,21 +816,48 @@
         state.p.shield = Math.max(state.p.shield, 12);
       }
 
-      // Target Orb: closest probe distance to orb center
+      // Wind-up arming: any probe left of the JAB bubble arms SMASH for 650ms
+      const windupX = z.jab.cx - z.jab.r * zoneState.jab.scale - 14;
+      for (const [px] of probes) {
+        if (px < windupX) zoneState.smash.armedAt = now;
+      }
+
+      // Target Orb (dynamic shrink on abuse, heals when resting!)
+      const jabR = z.jab.r * zoneState.jab.scale;
       let minOrbDist = 999;
       for (const [px, py] of probes) {
         const d = Math.hypot(px - z.jab.cx, py - z.jab.cy);
         if (d < minOrbDist) minOrbDist = d;
       }
-      const inOrb = minOrbDist <= z.jab.r + 12;
-      zoneState.jab.prox = Math.max(0, Math.min(1, 1 - Math.max(0, minOrbDist - z.jab.r) / 110));
+      const inOrb = minOrbDist <= jabR + 10;
+      zoneState.jab.prox = Math.max(0, Math.min(1, 1 - Math.max(0, minOrbDist - jabR) / 100));
       zoneState.jab.active = inOrb;
-      const stA = latches.jab.update(inOrb, minOrbDist > z.jab.r + 30, now);
+      const stA = latches.jab.update(inOrb, minOrbDist > jabR + 28, now);
       if (stA === "fire") {
         zoneState.jab.flash = 1;
+        zoneState.jab.scale = Math.max(0.46, zoneState.jab.scale - 0.14);
         triggerMove("jab", `zone:${zonesInput}:ORB`, Math.round(ms + 24));
       } else if (stA === "held_blocked") {
         telemetry.heldBlock(appMode, "jab");
+      }
+
+      // Smash Bubble (must sweep rapidly from left-of-JAB wind-up!)
+      const smashR = z.smash.r * zoneState.smash.scale;
+      let minSmashDist = 999;
+      for (const [px, py] of probes) {
+        const d = Math.hypot(px - z.smash.cx, py - z.smash.cy);
+        if (d < minSmashDist) minSmashDist = d;
+      }
+      const inSmash = minSmashDist <= smashR + 12;
+      const isArmed = zoneState.smash.armedAt > 0 && (now - zoneState.smash.armedAt < 650);
+      zoneState.smash.prox = Math.max(0, Math.min(1, 1 - Math.max(0, minSmashDist - smashR) / 100));
+      zoneState.smash.active = inSmash && isArmed;
+      const stS = smashZoneLatch.update(inSmash && isArmed, minSmashDist > smashR + 28, now);
+      if (stS === "fire") {
+        zoneState.smash.flash = 1;
+        zoneState.smash.armedAt = 0;
+        zoneState.smash.scale = Math.max(0.5, zoneState.smash.scale - 0.16);
+        triggerMove("fsmash", `zone:${zonesInput}:SMASH`, Math.round(ms + 26));
       }
 
       // Upper Special Arc: highest probe Y crossing ceiling line
@@ -1149,23 +1203,41 @@
           ctx.restore();
         }
 
-        ctx.strokeStyle = liveDegen && appMode !== "zones" && !showCompass ? "#ef4444" : col;
-        ctx.lineWidth = blowUp ? 7 : 5; ctx.lineCap = "round";
-        for (const [a, b] of HAND_CONNECTIONS) {
-          const [x1, y1] = pt(a), [x2, y2] = pt(b);
-          ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
-        }
-        const cols = ["#22d3ee", "#4ade80", "#e879f9", "#facc15", "#fb923c"];
-        HAND_TIPS.forEach((tip, i) => {
-          const [tx, ty] = pt(tip);
-          const outside = !showCompass && (appMode === "fingers" || appMode === "zones") && burstState.tipOut[i];
-          const dotR = blowUp ? (outside ? 10 : 9) : (outside ? 8 : 6.5);
-          ctx.beginPath(); ctx.arc(tx, ty, dotR, 0, Math.PI * 2);
-          ctx.fillStyle = outside ? "#fde047" : cols[i]; ctx.fill();
-          if (outside) {
-            ctx.strokeStyle = "#f59e0b"; ctx.lineWidth = 2; ctx.stroke();
+        if ($("ghostToggle")?.checked) {
+          const [gpx, gpy] = pt(9);
+          const gCol = compassState.cohesion === "SPREAD" ? "#fde047"
+            : compassState.cohesion === "BUNCHED" ? "#38bdf8"
+            : imState.locked ? (imState.split ? "#e879f9" : "#4ade80") : col;
+          ctx.save();
+          ctx.globalAlpha = 0.28;
+          ctx.fillStyle = gCol;
+          ctx.beginPath(); ctx.arc(gpx, gpy, blowUp ? 52 : 34, 0, Math.PI * 2); ctx.fill();
+          ctx.globalAlpha = 0.55;
+          ctx.strokeStyle = gCol; ctx.lineWidth = 2.5; ctx.stroke();
+          HAND_TIPS.forEach((tip) => {
+            const [tx, ty] = pt(tip);
+            ctx.beginPath(); ctx.arc(tx, ty, 6, 0, Math.PI * 2); ctx.fill();
+          });
+          ctx.restore();
+        } else {
+          ctx.strokeStyle = liveDegen && appMode !== "zones" && !showCompass ? "#ef4444" : col;
+          ctx.lineWidth = blowUp ? 7 : 5; ctx.lineCap = "round";
+          for (const [a, b] of HAND_CONNECTIONS) {
+            const [x1, y1] = pt(a), [x2, y2] = pt(b);
+            ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
           }
-        });
+          const cols = ["#22d3ee", "#4ade80", "#e879f9", "#facc15", "#fb923c"];
+          HAND_TIPS.forEach((tip, i) => {
+            const [tx, ty] = pt(tip);
+            const outside = !showCompass && (appMode === "fingers" || appMode === "zones") && burstState.tipOut[i];
+            const dotR = blowUp ? (outside ? 10 : 9) : (outside ? 8 : 6.5);
+            ctx.beginPath(); ctx.arc(tx, ty, dotR, 0, Math.PI * 2);
+            ctx.fillStyle = outside ? "#fde047" : cols[i]; ctx.fill();
+            if (outside) {
+              ctx.strokeStyle = "#f59e0b"; ctx.lineWidth = 2; ctx.stroke();
+            }
+          });
+        }
         // Two-hand Energy Bridge & live relational seal badge!
         if (liveHandsLm.length >= 2 && (appMode === "jutsu" || appMode === "fingers")) {
           const h2 = liveHandsLm[1];
@@ -1295,8 +1367,8 @@
         evaluateTwoHandInvariants(hands, ms, now);
 
         if (appMode === "zones") {
-          // Track index tip + palm center directly in stage world coordinates
-          const probes = [mapZonePoint(liveHandLm[8]), mapZonePoint(liveHandLm[9])];
+          // Track index tip + palm center using exact same anchored C:D gain transform as skeleton!
+          const probes = [mapZonePoint(liveHandLm[8], liveHandLm[0]), mapZonePoint(liveHandLm[9], liveHandLm[0])];
           evaluateZones(probes, ms, now);
           evaluatePalmBurst(liveHandLm, h3, ms, now);
         } else if (appMode === "jutsu") {
@@ -1362,11 +1434,14 @@
         burstState.flash *= 0.85;
         if (burstState.flash < 0.01) burstState.flash = 0;
 
-        // World-space interactive zones (fade flashes smoothly)
+        // World-space interactive zones (fade flashes & heal shrunk bubbles smoothly)
         if (appMode === "zones") {
           zoneState.shield.flash *= 0.86;
           zoneState.jab.flash *= 0.86;
+          zoneState.smash.flash *= 0.86;
           zoneState.upper.flash *= 0.86;
+          zoneState.jab.scale = Math.min(1.0, zoneState.jab.scale + 0.0022);
+          zoneState.smash.scale = Math.min(1.0, zoneState.smash.scale + 0.0018);
           drawStageZones();
         }
 
