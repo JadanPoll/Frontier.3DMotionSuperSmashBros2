@@ -338,6 +338,13 @@
       upper:  { prox: 0, active: false, flash: 0 },
       probes: [],
     };
+    const HAND_TIPS = [4, 8, 12, 16, 20];
+    const burstState = {
+      outCount: 0,
+      tipOut: [false, false, false, false, false],
+      ratio: 0.82,
+      flash: 0,
+    };
 
     let appMode = "fingers"; // "fingers" | "body" | "zones" | "jutsu"
     let zonesInput = "hands"; // "hands" | "body"
@@ -781,6 +788,30 @@
       }
     }
 
+    const burstLatch = new EdgeLatch("fsmash_burst", { mode: "tap", cooldownMs: 380 });
+
+    // ---- Palm-Centered Radial Polar Gate (Layer 2: 100% translation/rotation/depth invariant) ----
+    function evaluatePalmBurst(lm, h3, ms, now) {
+      const p = lm[9]; // middle MCP = rock-solid palm center
+      const sc = Math.max(0.05, h3?.palmScale || Math.hypot(lm[9].x - lm[0].x, lm[9].y - lm[0].y));
+      let outCount = 0;
+      for (let i = 0; i < 5; i++) {
+        const tip = lm[HAND_TIPS[i]];
+        const r = Math.hypot(tip.x - p.x, tip.y - p.y, (tip.z - p.z) * 0.5) / sc;
+        const outside = r >= burstState.ratio;
+        burstState.tipOut[i] = outside;
+        if (outside) outCount++;
+      }
+      burstState.outCount = outCount;
+      const stS = burstLatch.update(outCount === 5, outCount <= 3, now);
+      if (stS === "fire") {
+        burstState.flash = 1;
+        triggerMove("fsmash", "radial:SPREAD_5", Math.round(ms + 24));
+      } else if (stS === "held_blocked") {
+        telemetry.heldBlock(appMode, "fsmash");
+      }
+    }
+
     // ---- Rendering ----
     function drawAbstractSkeleton(x, y, col, shield) {
       ctx.save();
@@ -814,17 +845,50 @@
               const w = liveHandLm[0], sc = 360;
               return [x + (w.x - liveHandLm[i].x) * sc, y - 15 + (liveHandLm[i].y - w.y) * sc];
             };
+
+        // Palm-centered radial spread burst ring (shows exact 5/5 threshold!)
+        if (appMode === "fingers" || appMode === "zones") {
+          const [px, py] = pt(9);
+          const [wx, wy] = pt(0);
+          const palmPx = Math.max(18, Math.hypot(px - wx, py - wy));
+          const ringR = palmPx * burstState.ratio + burstState.flash * 26;
+          const charge = burstState.outCount / 5;
+          const lit = burstState.outCount === 5 || burstState.flash > 0.15;
+
+          ctx.save();
+          ctx.setLineDash([7, 6]);
+          ctx.beginPath(); ctx.arc(px, py, ringR, 0, Math.PI * 2);
+          ctx.strokeStyle = lit ? "#fde047" : `rgba(245,158,11,${0.25 + charge * 0.65})`;
+          ctx.lineWidth = lit ? 4 : 1.5 + charge * 2;
+          ctx.stroke();
+          ctx.setLineDash([]);
+          if (burstState.flash > 0.05) {
+            ctx.fillStyle = `rgba(245,158,11,${burstState.flash * 0.25})`;
+            ctx.fill();
+          }
+          if (burstState.outCount >= 3 || burstState.flash > 0.15) {
+            ctx.font = "800 11px ui-monospace, monospace"; ctx.textAlign = "center";
+            ctx.fillStyle = lit ? "#fef08a" : "#fbbf24";
+            ctx.fillText(lit ? "5/5 ⚡" : `${burstState.outCount}/5`, px, py - ringR - 8);
+          }
+          ctx.restore();
+        }
+
         ctx.strokeStyle = liveDegen && appMode !== "zones" ? "#ef4444" : col;
         ctx.lineWidth = 5; ctx.lineCap = "round";
         for (const [a, b] of HAND_CONNECTIONS) {
           const [x1, y1] = pt(a), [x2, y2] = pt(b);
           ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
         }
-        [4, 8, 12, 16].forEach((tip, i) => {
+        const cols = ["#22d3ee", "#4ade80", "#e879f9", "#facc15", "#fb923c"];
+        HAND_TIPS.forEach((tip, i) => {
           const [tx, ty] = pt(tip);
-          const cols = ["#22d3ee", "#4ade80", "#e879f9", "#facc15"];
-          ctx.beginPath(); ctx.arc(tx, ty, 7, 0, Math.PI * 2);
-          ctx.fillStyle = cols[i]; ctx.fill();
+          const outside = (appMode === "fingers" || appMode === "zones") && burstState.tipOut[i];
+          ctx.beginPath(); ctx.arc(tx, ty, outside ? 8 : 6.5, 0, Math.PI * 2);
+          ctx.fillStyle = outside ? "#fde047" : cols[i]; ctx.fill();
+          if (outside) {
+            ctx.strokeStyle = "#f59e0b"; ctx.lineWidth = 2; ctx.stroke();
+          }
         });
       }
       ctx.restore();
@@ -895,6 +959,7 @@
           // Track index tip + palm center directly in stage world coordinates
           const probes = [mapZonePoint(liveHandLm[8]), mapZonePoint(liveHandLm[9])];
           evaluateZones(probes, ms, now);
+          evaluatePalmBurst(liveHandLm, h3, ms, now);
         } else if (appMode === "jutsu") {
           const g = voteGate.push(classifyFingerpose(h3).name);
           const fired = sealChain.push(g, now);
@@ -902,6 +967,7 @@
           if (fired) triggerMove(fired.move, `jutsu:${fired.id}`, Math.round(ms + 38));
           else if (g !== "NONE") sfx("seal");
         } else {
+          evaluatePalmBurst(liveHandLm, h3, ms, now);
           const cm = $("coordSel").value;
           if (cm === "fingerpose") {
             const g = voteGate.push(classifyFingerpose(h3).name);
@@ -948,6 +1014,10 @@
         ctx.fillRect(110, FLOOR_Y, 860, 22);
         ctx.fillStyle = "#38bdf8";
         ctx.fillRect(110, FLOOR_Y, 860, 4);
+
+        // Decay burst ring flash smoothly
+        burstState.flash *= 0.85;
+        if (burstState.flash < 0.01) burstState.flash = 0;
 
         // World-space interactive zones (fade flashes smoothly)
         if (appMode === "zones") {
