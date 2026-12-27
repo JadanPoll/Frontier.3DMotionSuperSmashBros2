@@ -247,7 +247,7 @@ export function evaluateFingerCoords(mode, pts, opts = {}) {
   if (opts.hand3d) {
     const p = opts.hand3d.pinches3D;
     const minP = Math.min(p.index, p.middle, p.ring);
-    const thresh = 0.42;
+    const thresh = opts.pinch3dThresh ?? 0.28; // Tight tactile contact threshold (palm units)
     return {
       mode: "pinch",
       distances: p,
@@ -256,17 +256,16 @@ export function evaluateFingerCoords(mode, pts, opts = {}) {
         B: !opts.hand3d.degenerate && p.middle < thresh,
         L: !opts.hand3d.degenerate && p.ring < thresh,
       },
-      progress: clamp01((0.95 - minP) / (0.95 - thresh)),
+      progress: clamp01((0.85 - minP) / (0.85 - thresh)),
       metric: { label: "Palm |n·z|", value: opts.hand3d.facing, margin: Math.max(0.01, Math.abs(minP - thresh)) },
       degenerate: opts.hand3d.degenerate,
     };
   }
-  const pxThresh = opts.pinchPx ?? 46;
+  const pxThresh = opts.pinchPx ?? 28;
   const dA = Math.hypot(thumb.x - index.x, thumb.y - index.y);
   const dB = Math.hypot(thumb.x - middle.x, thumb.y - middle.y);
   const dL = Math.hypot(thumb.x - ring.x, thumb.y - ring.y);
   const minD = Math.min(dA, dB, dL);
-  // True boundary margin: distance to nearest active pinch threshold (not |dA - dB| when both are idle!)
   const boundMargin = Math.max(1, Math.abs(minD - pxThresh));
   const nearTie = Math.abs(dA - dB) < 8 && (dA < pxThresh * 1.15 || dB < pxThresh * 1.15);
   return {
@@ -413,3 +412,98 @@ export const DEFAULT_FINGER_POSES = [
     pts: { thumb: { x: 300, y: 230, z: -45 }, index: { x: 310, y: 222, z: 45 }, middle: { x: 322, y: 225, z: -30 }, ring: { x: 440, y: 235, z: 0 } },
   },
 ];
+
+/**
+ * Fingerpose-inspired zero-ML discrete hand gesture classifier.
+ * Uses 3D PIP curl angles (180° = straight, < 112° = curled).
+ * Completely immune to 2D tip-to-tip foreshortening!
+ */
+export function classifyFingerpose(hand3d) {
+  if (!hand3d || hand3d.degenerate) return { name: "NONE", curls: null };
+  const c = hand3d.curls;
+  const open = {
+    I: c.index >= 145,
+    M: c.middle >= 145,
+    R: c.ring >= 140,
+    P: c.pinky >= 135,
+  };
+  const curled = {
+    I: c.index < 115,
+    M: c.middle < 115,
+    R: c.ring < 115,
+    P: c.pinky < 115,
+  };
+  if (open.I && open.M && open.R && open.P) return { name: "OPEN", glyph: "✋" };
+  if (curled.I && curled.M && curled.R && curled.P) return { name: "FIST", glyph: "✊" };
+  if (open.I && curled.M && curled.R && curled.P) return { name: "POINT", glyph: "☝" };
+  if (open.I && open.M && curled.R && curled.P) return { name: "PEACE", glyph: "✌" };
+  if (open.I && curled.M && curled.R && open.P) return { name: "ROCK", glyph: "🤘" };
+  return { name: "NONE", glyph: "·" };
+}
+
+/** N-frame majority vote gate (kills single-frame jitter spikes). */
+export class VoteGate {
+  constructor(windowSize = 3, needed = 2) {
+    this.windowSize = windowSize;
+    this.needed = needed;
+    this.buf = [];
+  }
+  push(label) {
+    this.buf.push(label);
+    if (this.buf.length > this.windowSize) this.buf.shift();
+    const counts = {};
+    for (const k of this.buf) counts[k] = (counts[k] || 0) + 1;
+    let best = "NONE", bestN = 0;
+    for (const [k, n] of Object.entries(counts)) {
+      if (n > bestN) { best = k; bestN = n; }
+    }
+    return bestN >= this.needed ? best : "NONE";
+  }
+  reset() { this.buf = []; }
+}
+
+/** Jutsu 3-seal chain tracker (e.g. OPEN -> FIST -> POINT = FIREBALL). */
+export class SealChain {
+  constructor(recipes, windowMs = 2400) {
+    this.recipes = recipes;
+    this.windowMs = windowMs;
+    this.history = [];
+    this.lastLabel = null;
+  }
+  push(label, nowMs = performance.now()) {
+    if (!label || label === "NONE" || label === this.lastLabel) return null;
+    this.lastLabel = label;
+    this.history = this.history.filter((h) => nowMs - h.ts <= this.windowMs);
+    this.history.push({ label, ts: nowMs });
+
+    for (const r of this.recipes) {
+      const seq = r.seq;
+      if (this.history.length >= seq.length) {
+        const tail = this.history.slice(-seq.length).map((h) => h.label);
+        if (seq.every((s, i) => tail[i] === s)) {
+          this.history = [];
+          this.lastLabel = null;
+          return r;
+        }
+      }
+    }
+    return null;
+  }
+  progress(recipeSeq) {
+    let matched = 0;
+    const labels = this.history.map((h) => h.label);
+    for (let i = 0; i < recipeSeq.length && i < labels.length; i++) {
+      if (labels[labels.length - 1 - i] === recipeSeq[recipeSeq.length - 1 - i]) matched++;
+    }
+    // Check longest prefix of recipe matching suffix of history
+    for (let k = Math.min(recipeSeq.length, labels.length); k >= 1; k--) {
+      let ok = true;
+      for (let j = 0; j < k; j++) {
+        if (labels[labels.length - k + j] !== recipeSeq[j]) { ok = false; break; }
+      }
+      if (ok) return k;
+    }
+    return 0;
+  }
+  reset() { this.history = []; this.lastLabel = null; }
+}
