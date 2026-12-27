@@ -388,9 +388,10 @@
       dx: 0, dy: 0,
     };
     const boxState = {
-      shape: "IDLE",      // "FISH" | "STARFISH" | "SNAKE" | "FLAT_SHIELD" | "IDLE"
+      shape: "IDLE",      // "SNAKE" | "FISH" | "TEETH" | "FLAT_SHIELD" | "IDLE"
       dir: "CENTER",
-      pinch: 1.0,
+      jawGap: 0.5,
+      topSpread: 0.4,
       flatY: 1.0,
       prevX: 0.5,
       lastMove: "READY",
@@ -762,16 +763,32 @@
       smash: new EdgeLatch("box_smash", { mode: "tap", cooldownMs: 340 }),
     };
 
-    // ---- Full Smash Bros Shadow Finger Boxing Set ----
-    // 🐟 FISH (bunched) = A attacks | ⭐ STARFISH (spread) = B specials
-    // 🐍 SNAKE (3D C-pinch) = Z Grab | 🛡 FLAT LOW RAIL = L Shield (+ flick = Roll)
+    // ---- Full Smash Bros Shadow Finger Boxing Set (2-scalar jawGap + topSpread!) ----
+    // 🐍 SNAKE (flat paddle: jawGap 0.34-0.72, topSpread < 0.42) = A attacks / sweep F-SMASH
+    // 🐟 FISH  (closed beak/pinch: jawGap < 0.34, topSpread < 0.48) = Z Grab
+    // 🦷 TEETH (open jaws/wide claw: jawGap >= 0.72) = B specials
+    // 🛡 FLAT  (low horizontal pancake on rail) = L Shield (+ flick ←/→ = Roll)
     function evaluateBoxingHand(lm, h3, ms, now) {
       const w = lm[0];
       const sc = Math.max(0.05, h3?.palmScale || Math.hypot(lm[9].x - w.x, lm[9].y - w.y));
-      // 3D C-Pinch ("SNAKE"): thumb tip [4] near index [8] or middle [12]
-      const d48 = Math.hypot(lm[4].x - lm[8].x, lm[4].y - lm[8].y, (lm[4].z - lm[8].z) * 0.5) / sc;
-      const d412 = Math.hypot(lm[4].x - lm[12].x, lm[4].y - lm[12].y, (lm[4].z - lm[12].z) * 0.5) / sc;
-      const pinch = Math.min(d48, d412);
+
+      // Scalar 1: jawGap = thumb tip [4] to average of index [8] & middle [12]
+      const tx = (lm[8].x + lm[12].x) * 0.5;
+      const ty = (lm[8].y + lm[12].y) * 0.5;
+      const tz = (lm[8].z + lm[12].z) * 0.5;
+      const jawGap = Math.hypot(lm[4].x - tx, lm[4].y - ty, (lm[4].z - tz) * 0.5) / sc;
+
+      // Scalar 2: topSpread = avg distance of upper 4 fingertips [8,12,16,20] from their centroid
+      const f4 = [8, 12, 16, 20];
+      let cx = 0, cy = 0, cz = 0;
+      for (const i of f4) { cx += lm[i].x; cy += lm[i].y; cz += lm[i].z; }
+      cx /= 4; cy /= 4; cz /= 4;
+      let sumD = 0;
+      for (const i of f4) {
+        sumD += Math.hypot(lm[i].x - cx, lm[i].y - cy, (lm[i].z - cz) * 0.5) / sc;
+      }
+      const topSpread = sumD / 4;
+
       // Flat pancake vertical thickness across all 5 fingertips
       const ys = HAND_TIPS.map((i) => lm[i].y);
       const flatY = (Math.max(...ys) - Math.min(...ys)) / sc;
@@ -781,14 +798,15 @@
 
       const isLow = w.y >= restCenter.y + 0.14;
       const isFlatShield = isLow && (flatY < 0.34 || w.y >= restCenter.y + 0.22);
-      const isSnake = !isFlatShield && pinch < 0.34;
-      const isStarfish = !isFlatShield && !isSnake && compassState.cohesion === "SPREAD";
-      const isFish = !isFlatShield && !isSnake && !isStarfish && compassState.cohesion === "BUNCHED";
+      const isFish = !isFlatShield && jawGap < 0.34 && topSpread < 0.48;
+      const isTeeth = !isFlatShield && !isFish && jawGap >= 0.72;
+      const isSnake = !isFlatShield && !isFish && !isTeeth && topSpread < 0.42;
 
-      boxState.pinch = pinch;
+      boxState.jawGap = jawGap;
+      boxState.topSpread = topSpread;
       boxState.flatY = flatY;
       boxState.dir = compassState.dir;
-      boxState.shape = isFlatShield ? "FLAT_SHIELD" : isSnake ? "SNAKE" : isStarfish ? "STARFISH" : isFish ? "FISH" : "IDLE";
+      boxState.shape = isFlatShield ? "FLAT_SHIELD" : isFish ? "FISH" : isTeeth ? "TEETH" : isSnake ? "SNAKE" : "IDLE";
 
       // 1. Flat Low Shield (L) + Flick Roll
       const stL = boxLatches.shield.update(isFlatShield, !isFlatShield, now);
@@ -805,60 +823,59 @@
       }
       if (isFlatShield) return; // Suppress all attacks while shielding flat on the rail!
 
-      // 2. Snake / C-Pinch Grab (Z)
-      const stZ = boxLatches.z.update(isSnake, pinch > 0.44, now);
+      // 2. Fish (closed beak/pinch) = Grab (Z)
+      const stZ = boxLatches.z.update(isFish, jawGap > 0.42, now);
       if (stZ === "fire") {
         boxState.lastMove = "GRAB (Z)";
-        triggerMove("grab", "box:SNAKE_GRAB", Math.round(ms + 26));
+        triggerMove("grab", "box:FISH_GRAB", Math.round(ms + 26));
       }
 
-      // 3. Starfish (5-finger open SPREAD) = B Specials (slower, unmistakable!)
-      const stB = boxLatches.b.update(isStarfish, compassState.spread < 0.50, now);
+      // 3. Teeth (open jaws/wide claw) = B Specials
+      const stB = boxLatches.b.update(isTeeth, jawGap < 0.60, now);
       if (stB === "fire") {
         const mv = compassState.dir === "UP" ? "upper"
           : compassState.dir === "DOWN" ? "downb"
           : compassState.dir === "RIGHT" ? "sideb" : "nspec";
         boxState.lastMove = MOVES[mv].name;
-        triggerMove(mv, `box:STAR_${compassState.dir}`, Math.round(ms + 30));
+        triggerMove(mv, `box:TEETH_${compassState.dir}`, Math.round(ms + 30));
       }
 
-      // 4. Fish (BUNCHED) = Fast A Attacks (Jab / Tilts / F-Smash!)
-      const isFastSweep = isFish && vx > 0.055;
+      // 4. Snake (flat straight paddle) = Fast A Attacks (Jab / Tilts / F-Smash!)
+      const isFastSweep = isSnake && vx > 0.055;
       const stS = boxLatches.smash.update(isFastSweep, vx < 0.02, now);
       if (stS === "fire") {
         boxState.lastMove = "F-SMASH";
-        triggerMove("fsmash", "box:FISH_SWEEP", Math.round(ms + 24));
+        triggerMove("fsmash", "box:SNAKE_SWEEP", Math.round(ms + 24));
         return;
       }
-      const stA = boxLatches.a.update(isFish, !isFish, now);
+      const stA = boxLatches.a.update(isSnake, !isSnake, now);
       if (stA === "fire") {
         const mv = compassState.dir === "UP" ? "utilt"
           : compassState.dir === "DOWN" ? "dtilt"
           : compassState.dir === "RIGHT" ? "ftilt" : "jab";
         boxState.lastMove = MOVES[mv].name;
-        triggerMove(mv, `box:FISH_${compassState.dir}`, Math.round(ms + 22));
+        triggerMove(mv, `box:SNAKE_${compassState.dir}`, Math.round(ms + 22));
       }
     }
 
     function drawBoxingHud() {
-      const arrows = { UP: "↑", DOWN: "↓", LEFT: "←", RIGHT: "→", CENTER: "●" };
       const activeShape = boxState.shape;
-      const cx = 360, cy = 228;
+      const cx = 360, cy = 236;
 
       ctx.save();
       // 1. Directional Crosshair Indicator Zones (UP / DOWN / LEFT / RIGHT / CENTER)
       const dirs = [
-        { k: "UP",     x: cx,      y: cy - 84, lbl: "↑ U-TILT / UP-B" },
-        { k: "DOWN",   x: cx,      y: cy + 62, lbl: "↓ D-TILT / DN-B" },
+        { k: "UP",     x: cx,       y: cy - 78, lbl: "↑ U-TILT / UP-B" },
+        { k: "DOWN",   x: cx,       y: cy + 56, lbl: "↓ D-TILT / DN-B" },
         { k: "LEFT",   x: cx - 122, y: cy - 10, lbl: "← BACK" },
         { k: "RIGHT",  x: cx + 122, y: cy - 10, lbl: "→ F-TILT / SIDE-B" },
-        { k: "CENTER", x: cx,      y: cy - 10, lbl: "JAB / NEUT-B" },
+        { k: "CENTER", x: cx,       y: cy - 10, lbl: "JAB / NEUT-B" },
       ];
       for (const d of dirs) {
         const on = boxState.dir === d.k && activeShape !== "FLAT_SHIELD";
-        const col = activeShape === "STARFISH" ? "#c084fc" : "#4ade80";
+        const col = activeShape === "TEETH" ? "#c084fc" : "#4ade80";
         const w = d.k === "CENTER" ? 96 : 112, h = 28;
-        ctx.fillStyle = on ? (activeShape === "STARFISH" ? "rgba(192,132,252,0.28)" : "rgba(74,222,128,0.25)") : "rgba(15,23,42,0.55)";
+        ctx.fillStyle = on ? (activeShape === "TEETH" ? "rgba(192,132,252,0.28)" : "rgba(74,222,128,0.25)") : "rgba(15,23,42,0.55)";
         ctx.strokeStyle = on ? col : "rgba(148,163,184,0.28)";
         ctx.lineWidth = on ? 2.5 : 1.2;
         ctx.beginPath();
@@ -882,10 +899,10 @@
 
       // 3. Top 4 Shape Indicator Pills (instant visual checklist!)
       const pills = [
-        { id: "FISH",        lbl: "🐟 FISH · A",     col: "#4ade80" },
-        { id: "STARFISH",    lbl: "⭐ STAR · B",     col: "#c084fc" },
-        { id: "SNAKE",       lbl: "🐍 SNAKE · Z",    col: "#2dd4bf" },
-        { id: "FLAT_SHIELD", lbl: "🛡 FLAT · L",     col: "#38bdf8" },
+        { id: "SNAKE",       lbl: "🐍 SNAKE · A",  col: "#4ade80" },
+        { id: "FISH",        lbl: "🐟 FISH · Z",   col: "#2dd4bf" },
+        { id: "TEETH",       lbl: "🦷 TEETH · B",  col: "#c084fc" },
+        { id: "FLAT_SHIELD", lbl: "🛡 FLAT · L",   col: "#38bdf8" },
       ];
       pills.forEach((p, idx) => {
         const px = 166 + idx * 116, py = 62, pw = 108, ph = 28;
@@ -898,6 +915,31 @@
         ctx.fillStyle = on ? "#08121e" : p.col;
         ctx.fillText(p.lbl, px + pw / 2, py + 18);
       });
+
+      // 4. Live jawGap & topSpread threshold meters (zero guesswork!)
+      const drawMeter = (x, y, w, label, val, maxVal, ticks, col) => {
+        ctx.fillStyle = "rgba(8,13,24,0.84)";
+        ctx.fillRect(x, y, w, 18);
+        const fillW = Math.max(0, Math.min(1, val / maxVal)) * w;
+        ctx.fillStyle = col;
+        ctx.globalAlpha = 0.48;
+        ctx.fillRect(x, y, fillW, 18);
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = "rgba(148,163,184,0.4)"; ctx.lineWidth = 1;
+        ctx.strokeRect(x, y, w, 18);
+        for (const t of ticks) {
+          const tx = x + Math.min(1, t / maxVal) * w;
+          ctx.strokeStyle = "#f8fafc"; ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.moveTo(tx, y - 2); ctx.lineTo(tx, y + 20); ctx.stroke();
+        }
+        ctx.font = "800 10px ui-monospace, monospace"; ctx.textAlign = "left";
+        ctx.fillStyle = "#f8fafc";
+        ctx.fillText(`${label} ${val.toFixed(2)}`, x + 6, y + 12);
+      };
+      const jawCol = boxState.jawGap < 0.34 ? "#2dd4bf" : boxState.jawGap >= 0.72 ? "#c084fc" : "#4ade80";
+      const topCol = boxState.topSpread < 0.42 ? "#4ade80" : "#f59e0b";
+      drawMeter(166, 98, 224, "JAW", boxState.jawGap, 1.2, [0.34, 0.72], jawCol);
+      drawMeter(398, 98, 224, "TOP", boxState.topSpread, 0.9, [0.42], topCol);
       ctx.restore();
     }
 
