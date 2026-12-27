@@ -1,0 +1,550 @@
+/**
+ * Frontier Motion Smash Arena — Unified App Controller (v5.0.0)
+ *
+ * One brain, one stage, multiple pluggable input sources:
+ *   - Live Webcam (MediaPipe Pose / Hands via VisionManager)
+ *   - Virtual Articulated Hands Replay Studio (no webcam needed!)
+ *   - BroadcastChannel Bus (receives live events from Pose Studio & HSV Lab)
+ *   - Tactile Dock Pads / Keyboard shortcuts
+ */
+import { onBusEvent } from "./bus.js";
+import { telemetry } from "./telemetry.js";
+import { FLOOR_Y, MOVES, JUTSU_RECIPES } from "./constants.js";
+import { SoundEngine } from "./audio.js";
+import { VisionManager } from "./vision.js";
+import { MotionEvaluator, isLmVis } from "./evaluators.js";
+import { REPLAY_CLIPS, VirtualHandPlayer } from "./virtual-hands.js";
+import {
+  drawStageZones, drawBoxingHud, drawPlayerVisual, drawDummy, getBodyTransform,
+} from "./renderer.js";
+
+const $ = (id) => document.getElementById(id);
+const canvas = $("arena");
+const ctx = canvas.getContext("2d");
+const video = $("video");
+
+const sfx = new SoundEngine();
+const vision = new VisionManager(video);
+const evaluator = new MotionEvaluator();
+const replay = new VirtualHandPlayer();
+
+let appMode = "fingers";
+let zonesInput = "hands";
+let botMs = 220;
+let combo = 0;
+let comboTimer = null;
+let hitstop = 0;
+let shake = 0;
+let lastLoopMs = performance.now();
+let liveHandsLm = [];
+let liveBodyLm = null;
+let lastSeenAt = 0;
+let isVirtualFrame = false;
+
+const state = {
+  p: { x: 280, y: 365, vx: 0, pct: 0, shield: 0, pose: "idle", timer: 0, color: "#38bdf8" },
+  c: { x: 740, y: 365, vx: 0, pct: 0, dodge: 0, hit: 0, color: "#ef4444" },
+  projs: [],
+  sparks: [],
+  callout: "",
+  cColor: "#38bdf8",
+  cTimer: 0,
+};
+
+function callout(text, col = "#38bdf8", frames = 55) {
+  state.callout = text;
+  state.cColor = col;
+  state.cTimer = frames;
+}
+
+function flashPad(padId) {
+  const el = $(padId);
+  if (!el) return;
+  el.classList.add("fired");
+  setTimeout(() => el.classList.remove("fired"), 160);
+}
+
+function updateLatBar(name, ms) {
+  const max = 400;
+  $("latLabel").textContent = name;
+  $("latVal").textContent = `${Math.round(ms)}ms`;
+  $("latVal").style.color = ms < botMs ? "var(--ok)" : "var(--bad)";
+  $("latFill").style.width = `${Math.min(100, (ms / max) * 100)}%`;
+  $("latFill").style.background = ms < botMs ? "var(--ok)" : "var(--bad)";
+  $("latNeedle").style.left = `${Math.min(98, (botMs / max) * 100)}%`;
+}
+
+function spawnSparks(x, y, col, count = 16) {
+  for (let i = 0; i < count; i++) {
+    state.sparks.push({ x, y, vx: (Math.random() - 0.5) * 11, vy: (Math.random() - 0.5) * 11, life: 24, col });
+  }
+}
+
+function triggerMove(id, src = "tap", latencyOverride = null, customCallout = null, customColor = null) {
+  const m = MOVES[id];
+  if (!m) return;
+  const lat = latencyOverride ?? m.ms;
+  updateLatBar(m.name, lat);
+  flashPad(m.pad);
+  telemetry.fire(appMode, m.id, src, lat);
+  $("statChip").textContent = `${telemetry.totalFires()} fires`;
+
+  state.p.pose = m.id;
+  state.p.timer = 24;
+  state.p.color = customColor || m.color;
+  if (m.shield) {
+    sfx.play("shield");
+    state.p.shield = 42;
+    callout(customCallout || "SHIELD!", customColor || "#38bdf8", 38);
+    return;
+  }
+  if (m.proj) {
+    sfx.play("fire");
+    state.projs.push({ x: state.p.x + 48, y: state.p.y - 72, vx: 15, col: m.color, dmg: m.dmg, kb: m.kb, glyph: m.proj });
+    callout(customCallout || m.name, customColor || m.color, 60);
+    return;
+  }
+  if (m.dashHit) {
+    sfx.play("chidori");
+    state.p.vx = 18;
+  }
+
+  const delay = Math.min(260, Math.round(lat));
+  setTimeout(() => {
+    if (lat >= botMs) {
+      state.c.dodge = 20;
+      state.c.vx = 5;
+      callout(`DODGED (${Math.round(lat)}ms)`, "#ef4444", 50);
+      return;
+    }
+    sfx.play("hit");
+    hitstop = m.dmg >= 22 ? 5 : 3;
+    shake = m.dmg >= 22 ? 12 : 6;
+    combo++;
+    $("comboHud").textContent = combo;
+    clearTimeout(comboTimer);
+    comboTimer = setTimeout(() => { combo = 0; $("comboHud").textContent = 0; }, 1600);
+    state.c.hit = 18;
+    state.c.pct += m.dmg;
+    state.c.vx = m.kb * 1.1;
+    $("cPct").textContent = `${state.c.pct}%`;
+    spawnSparks(state.c.x - 18, state.c.y - 68, m.color, m.dmg >= 22 ? 22 : 12);
+    callout(customCallout || `${m.name} +${m.dmg}%${combo > 1 ? ` · ${combo}×` : ""}`, customColor || m.color, 50);
+  }, delay);
+}
+
+function applyEvalResult(res) {
+  if (res.holdShield) state.p.shield = Math.max(state.p.shield, 12);
+  if (res.sealChanged) sfx.play("seal");
+  for (const hb of res.heldBlocks) telemetry.heldBlock(appMode, hb);
+  for (const mv of res.moves) {
+    triggerMove(mv.id, mv.src, mv.latencyMs, mv.callout, mv.color);
+  }
+}
+
+function updateSealHud() {
+  const k = evaluator.sealChain.progress(JUTSU_RECIPES[0].seq);
+  for (let i = 0; i < 3; i++) $(`s${i}`).classList.toggle("lit", i < k);
+}
+
+function needPoseForMode() {
+  return appMode === "body" || (appMode === "zones" && zonesInput === "body");
+}
+
+function setModeUI(mode) {
+  if (mode === appMode) return;
+  appMode = mode;
+  document.querySelectorAll(".btn.mode").forEach((b) => b.classList.toggle("on", b.dataset.mode === mode));
+  evaluator.resetModeState();
+  updateSealHud();
+  updateModeHud();
+}
+
+function updateModeHud() {
+  $("sealHud").classList.toggle("hidden", appMode !== "jutsu");
+  $("zoneSrcBtn").classList.toggle("hidden", appMode !== "zones");
+  $("zoneSrcBtn").textContent = zonesInput === "body" ? "🧍 Body" : "🤏 Hand";
+}
+
+function updateReplayUI(sample) {
+  const bar = $("replayBar");
+  bar.classList.toggle("hidden", !replay.active);
+  $("replayBtn").classList.toggle("on", replay.active);
+  if (!replay.active) return;
+  $("replayPlayBtn").textContent = replay.paused ? "▶" : "⏸";
+  if (sample) {
+    $("replayLabel").textContent = sample.label;
+    $("replayScrub").value = Math.round(sample.progress * 100);
+    $("replayStep").textContent = `${sample.stepIndex + 1}/${sample.stepCount}`;
+  }
+}
+
+function processInput(now, dtMs) {
+  const gain = Number($("gainSlider").value) / 10;
+  const pinchThresh = Number($("pinchSlider").value) / 100;
+
+  if (replay.active) {
+    const sample = replay.sample(dtMs);
+    if (sample) {
+      isVirtualFrame = true;
+      if (sample.mode && sample.mode !== appMode) setModeUI(sample.mode);
+      if (sample.coord && $("coordSel").value !== sample.coord) $("coordSel").value = sample.coord;
+      liveHandsLm = sample.hands;
+      liveBodyLm = null;
+      lastSeenAt = now;
+      const res = evaluator.evaluateHands(sample.hands, {
+        appMode, coordMode: $("coordSel").value, pinchThresh, zoneGain: gain, ms: 4, now,
+      });
+      applyEvalResult(res);
+      updateSealHud();
+      updateReplayUI(sample);
+      $("camChip").textContent = `VIRTUAL · ${appMode.toUpperCase()}`;
+      $("camChip").style.color = "var(--accent)";
+    }
+    return;
+  }
+
+  if (!vision.active) return;
+  isVirtualFrame = false;
+  const kind = needPoseForMode() ? "pose" : "hands";
+  const det = vision.detectFrame(kind, now);
+  if (!det) return;
+
+  if (det.kind === "pose") {
+    const ok = !!det.landmarks;
+    telemetry.mpFrame(det.ms, ok, null);
+    if (!ok) return;
+    liveBodyLm = det.landmarks;
+    liveHandsLm = [];
+    lastSeenAt = now;
+    const bodyProbes = [];
+    if (appMode === "zones") {
+      const { pt } = getBodyTransform(state.p.x, liveBodyLm);
+      for (const wi of [15, 16]) {
+        if (isLmVis(liveBodyLm[wi], 0.5)) bodyProbes.push(pt(wi));
+      }
+    }
+    const res = evaluator.evaluateBody(liveBodyLm, { appMode, bodyProbes, ms: det.ms, now });
+    applyEvalResult(res);
+    return;
+  }
+
+  const ok = !!det.hands[0];
+  let res = null;
+  if (ok) {
+    liveHandsLm = det.hands;
+    liveBodyLm = null;
+    lastSeenAt = now;
+    res = evaluator.evaluateHands(det.hands, {
+      appMode, coordMode: $("coordSel").value, pinchThresh, zoneGain: gain, ms: det.ms, now,
+    });
+    applyEvalResult(res);
+    if (appMode === "jutsu") updateSealHud();
+  } else {
+    liveHandsLm = [];
+    evaluator.resetHandPresence();
+  }
+  telemetry.mpFrame(det.ms, ok, res ? res.facing : null);
+}
+
+function renderStage(now) {
+  ctx.save();
+  if (shake > 0) {
+    ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+    shake *= 0.78;
+    if (shake < 0.4) shake = 0;
+  }
+  ctx.clearRect(-24, -24, canvas.width + 48, canvas.height + 48);
+
+  // Stage platform
+  ctx.fillStyle = "#1e293b";
+  ctx.fillRect(110, FLOOR_Y, 860, 22);
+  ctx.fillStyle = "#38bdf8";
+  ctx.fillRect(110, FLOOR_Y, 860, 4);
+
+  if (appMode === "zones") drawStageZones(ctx, evaluator, now);
+  else if (appMode === "boxing") drawBoxingHud(ctx, evaluator.boxState);
+
+  // Optional PiP webcam corner
+  if (vision.active && !replay.active && $("pipToggle").checked && video.readyState >= 2 && video.videoWidth > 0) {
+    ctx.save();
+    ctx.globalAlpha = 0.85;
+    ctx.translate(154, 62);
+    ctx.scale(-1, 1);
+    ctx.drawImage(video, 0, 0, 140, 105);
+    ctx.restore();
+    ctx.strokeStyle = "#26344d"; ctx.lineWidth = 2; ctx.strokeRect(14, 62, 140, 105);
+  }
+
+  // Fighters
+  const hasLive = (liveHandsLm.length > 0 || liveBodyLm) && (now - lastSeenAt < 1200);
+  if (hasLive) {
+    drawPlayerVisual(ctx, state.p.x, state.p.y, state.p.color, state.p.shield, {
+      appMode,
+      coordMode: $("coordSel").value,
+      gain: Number($("gainSlider").value) / 10,
+      liveBodyLm,
+      liveHandsLm,
+      evaluator,
+      wireframe: $("wireToggle").checked,
+      isVirtual: isVirtualFrame,
+    });
+  } else {
+    drawDummy(ctx, state.p.x, state.p.y, state.p.color, state.p);
+  }
+  drawDummy(ctx, state.c.x, state.c.y, state.c.color, state.c);
+
+  // Projectiles
+  for (const pr of state.projs) {
+    ctx.font = "44px system-ui"; ctx.textAlign = "center";
+    ctx.fillText(pr.glyph, pr.x, pr.y);
+  }
+
+  // Sparks
+  for (const s of state.sparks) {
+    ctx.fillStyle = s.col; ctx.fillRect(s.x, s.y, 6, 6);
+  }
+
+  // Callout
+  if (state.cTimer > 0) {
+    ctx.font = "900 30px system-ui,sans-serif"; ctx.textAlign = "center"; ctx.fillStyle = state.cColor;
+    ctx.fillText(state.callout, canvas.width / 2, 130);
+  }
+  ctx.restore();
+}
+
+function stepPhysics() {
+  state.p.x = Math.max(160, Math.min(540, state.p.x + state.p.vx)); state.p.vx *= 0.84;
+  if (state.p.timer > 0) state.p.timer--; else state.p.pose = "idle";
+  if (state.p.shield > 0) state.p.shield--;
+  state.c.x = Math.max(520, Math.min(930, state.c.x + state.c.vx)); state.c.vx *= 0.88;
+  if (!state.c.hit && !state.c.dodge) state.c.x += (740 - state.c.x) * 0.04;
+  if (state.c.dodge > 0) state.c.dodge--;
+  if (state.c.hit > 0) state.c.hit--;
+
+  state.projs = state.projs.filter((pr) => {
+    pr.x += pr.vx;
+    if (Math.abs(pr.x - state.c.x) < 42) {
+      sfx.play("hit"); hitstop = 5; shake = 12;
+      state.c.hit = 20; state.c.pct += pr.dmg; state.c.vx = pr.kb;
+      $("cPct").textContent = `${state.c.pct}%`;
+      spawnSparks(state.c.x, state.c.y - 68, pr.col, 24);
+      return false;
+    }
+    return pr.x < canvas.width + 40;
+  });
+
+  state.sparks = state.sparks.filter((s) => {
+    s.x += s.vx; s.y += s.vy; s.life--;
+    return s.life > 0;
+  });
+  if (state.cTimer > 0) state.cTimer--;
+}
+
+function loop() {
+  const t0 = performance.now();
+  const dtMs = Math.min(50, Math.max(1, t0 - lastLoopMs));
+  lastLoopMs = t0;
+  try {
+    evaluator.decayVisuals();
+    if (hitstop > 0) {
+      // Fix: still render frozen hitstop frame & decay shake smoothly without eating inputs!
+      hitstop--;
+      renderStage(t0);
+    } else {
+      processInput(t0, dtMs);
+      stepPhysics();
+      renderStage(t0);
+    }
+    telemetry.tick(appMode, performance.now() - t0, { degenerate: evaluator.degenerate });
+  } catch (err) {
+    telemetry.log("error", `loop: ${err?.message || err}`);
+    $("diagBtn").classList.add("err");
+  } finally {
+    requestAnimationFrame(loop);
+  }
+}
+
+// ---- BroadcastChannel Receiver (replaces dojo.html!) ----
+onBusEvent((ev) => {
+  if (!ev || replay.active || vision.active) return;
+  if (ev.type === "move" && ev.moveId) {
+    triggerMove(ev.moveId, `bus:${ev.source || "ext"}`, ev.latencyMs ?? null);
+  } else if (ev.type === "hand" && ev.landmarks) {
+    liveHandsLm = [ev.landmarks];
+    liveBodyLm = null;
+    lastSeenAt = performance.now();
+  } else if (ev.type === "skeleton" && ev.landmarks) {
+    liveBodyLm = ev.landmarks;
+    liveHandsLm = [];
+    lastSeenAt = performance.now();
+  }
+});
+
+// ---- Populate Replay Clip Selector ----
+const clipSel = $("replayClipSel");
+for (const clip of Object.values(REPLAY_CLIPS)) {
+  const opt = document.createElement("option");
+  opt.value = clip.id;
+  opt.textContent = clip.name;
+  clipSel.appendChild(opt);
+}
+
+// ---- UI Wiring ----
+$("camBtn").onclick = async () => {
+  if (vision.active) {
+    vision.stopCamera();
+    liveHandsLm = [];
+    liveBodyLm = null;
+    $("camBtn").classList.remove("live");
+    $("camChip").textContent = "SIM";
+    $("camChip").style.color = "";
+    return;
+  }
+  replay.stop();
+  updateReplayUI();
+  callout("STARTING CAMERA...", "#38bdf8", 80);
+  try {
+    await vision.ensureCamera();
+    $("camBtn").classList.add("live");
+    telemetry.log("info", `cam started ${video.videoWidth}x${video.videoHeight}`);
+    await vision.ensureModel(needPoseForMode() ? "pose" : "hands");
+    $("camChip").textContent = `${appMode.toUpperCase()} · ${vision.delegate}`;
+    $("camChip").style.color = "var(--ok)";
+    callout("LIVE! MOVE TO FIGHT!", "#22c55e", 65);
+  } catch (err) {
+    telemetry.log("error", `cam/model: ${err?.message || err}`);
+    callout("CAM/MODEL ERROR — try 🎬 Replay!", "#ef4444", 80);
+  }
+};
+
+$("replayBtn").onclick = () => {
+  if (replay.active) {
+    replay.stop();
+    liveHandsLm = [];
+    evaluator.resetHandPresence();
+    $("camChip").textContent = vision.active ? `${appMode.toUpperCase()} · ${vision.delegate}` : "SIM";
+    $("camChip").style.color = vision.active ? "var(--ok)" : "";
+  } else {
+    if (vision.active) {
+      vision.stopCamera();
+      $("camBtn").classList.remove("live");
+    }
+    evaluator.resetModeState();
+    replay.start(clipSel.value);
+    callout("VIRTUAL HANDS LIVE!", "#38bdf8", 55);
+  }
+  updateReplayUI();
+};
+
+$("replayPlayBtn").onclick = () => {
+  replay.paused = !replay.paused;
+  updateReplayUI();
+};
+
+clipSel.onchange = (e) => {
+  evaluator.resetModeState();
+  replay.setClip(e.target.value);
+  if (!replay.active) replay.start(e.target.value);
+  updateReplayUI();
+};
+
+$("replaySpeedSel").onchange = (e) => {
+  replay.speed = Number(e.target.value);
+};
+
+$("replayScrub").oninput = (e) => {
+  replay.seekFraction(Number(e.target.value) / 100);
+};
+
+$("zoneSrcBtn").onclick = async () => {
+  zonesInput = zonesInput === "hands" ? "body" : "hands";
+  liveHandsLm = [];
+  liveBodyLm = null;
+  evaluator.resetModeState();
+  updateModeHud();
+  telemetry.event("zones", "SRC", `input -> ${zonesInput}`);
+  if (vision.active) {
+    try {
+      await vision.ensureModel(needPoseForMode() ? "pose" : "hands");
+      $("camChip").textContent = `ZONES · ${zonesInput.toUpperCase()}`;
+    } catch (err) {
+      telemetry.log("error", `zone src switch: ${err?.message || err}`);
+    }
+  }
+};
+
+document.querySelectorAll(".btn.mode").forEach((b) => {
+  b.onclick = async () => {
+    const prev = appMode;
+    const next = b.dataset.mode;
+    if (next === "zones" && (prev === "body" || prev === "fingers")) {
+      zonesInput = prev === "body" ? "body" : "hands";
+    }
+    setModeUI(next);
+    telemetry.event(appMode, "MODE", `switched to ${appMode}`);
+    if (vision.active) {
+      try {
+        await vision.ensureModel(needPoseForMode() ? "pose" : "hands");
+        $("camChip").textContent = `${appMode.toUpperCase()} · ${vision.delegate}`;
+      } catch (err) {
+        telemetry.log("error", `model switch: ${err?.message || err}`);
+      }
+    }
+  };
+});
+
+$("padRow").querySelectorAll(".pad-btn").forEach((b) => {
+  b.onclick = () => triggerMove(b.dataset.move, "pad");
+});
+
+window.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA") return;
+  const k = e.key.toLowerCase();
+  if (k === "a" || k === "j") triggerMove("jab", "key");
+  else if (k === "b" || k === "k") triggerMove("upper", "key");
+  else if (k === "l" || k === "s") triggerMove("guard", "key");
+  else if (k === "z") triggerMove("grab", "key");
+  else if (k === "f") triggerMove("fireball", "key");
+  else if (k === "c") triggerMove("chidori", "key");
+  else if (k === " ") { e.preventDefault(); $("replayBtn").click(); }
+});
+
+$("sfxBtn").onclick = () => { sfx.enabled = !sfx.enabled; $("sfxBtn").textContent = sfx.enabled ? "🔊" : "🔇"; };
+$("gearBtn").onclick = () => $("drawer").classList.toggle("hidden");
+$("closeDrawerBtn").onclick = () => $("drawer").classList.add("hidden");
+$("pinchSlider").oninput = (e) => { $("pinchVal").textContent = `${(Number(e.target.value) / 100).toFixed(2)} palm`; };
+$("gainSlider").oninput = (e) => { $("gainVal").textContent = `${(Number(e.target.value) / 10).toFixed(1)}×`; };
+$("botSel").onchange = (e) => { botMs = Number(e.target.value); };
+$("resetMatchBtn").onclick = () => {
+  state.p.pct = 0; state.c.pct = 0; combo = 0;
+  evaluator.resetMatch();
+  $("pPct").textContent = "0%"; $("cPct").textContent = "0%"; $("comboHud").textContent = "0";
+  callout("RESET!", "#38bdf8", 35);
+};
+$("resetTelBtn").onclick = () => {
+  telemetry.reset();
+  $("statChip").textContent = "0 fires";
+  $("diagBtn").classList.remove("err");
+  callout("TELEMETRY CLEARED", "#94a3b8", 40);
+};
+
+function flashCopyOk() {
+  const btn = $("diagBtn");
+  btn.classList.remove("err"); btn.classList.add("live"); btn.textContent = "✓";
+  setTimeout(() => { btn.classList.remove("live"); btn.textContent = "📋"; if (telemetry.data.errors > 0) btn.classList.add("err"); }, 1600);
+}
+async function copyDiag() {
+  const text = telemetry.report({ appMode, camActive: vision.active, mpDelegate: vision.delegate, coordMode: $("coordSel").value });
+  try { await navigator.clipboard.writeText(text); flashCopyOk(); }
+  catch { $("diagText").value = text; $("diagModal").classList.remove("hidden"); }
+}
+$("diagBtn").onclick = copyDiag;
+$("closeDiagBtn").onclick = () => $("diagModal").classList.add("hidden");
+$("selectDiagBtn").onclick = () => { $("diagText").select(); document.execCommand?.("copy"); flashCopyOk(); $("diagModal").classList.add("hidden"); };
+
+$("statChip").textContent = `${telemetry.totalFires()} fires`;
+updateLatBar("READY", 46);
+updateModeHud();
+updateReplayUI();
+loop();

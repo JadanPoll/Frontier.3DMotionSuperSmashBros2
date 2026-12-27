@@ -316,7 +316,6 @@ export class VoiceCueEngine {
     this.fluxThreshold = 0.04;
     this.minCrestDb = 4.0;
     this.minHighRatio = 0.04;
-    this.lastTriggerMs = new Map();
     this.rafId = null;
   }
 
@@ -452,6 +451,19 @@ export class SpeculativeCoordinator {
             events.push({ kind: "LINK_DECOUPLED", link, ts: nowMs, detail: "Trust too low — auto-decoupled!" });
           }
         }
+      }
+    }
+    // Also allow decoupled links to earn back trust through pure physical follow-through
+    for (const link of this.links) {
+      if (!link.decoupled || link.pose_id !== poseId) continue;
+      if (events.some((e) => e.link === link)) continue;
+      link.confirmed_count++;
+      link.recouple_streak++;
+      if (link.recouple_streak >= link.recouple_streak_required) {
+        link.decoupled = false;
+        link.recouple_streak = 0;
+        link.trust = Math.max(link.trust, link.decouple_threshold + 0.2);
+        events.push({ kind: "LINK_RECOUPLED", link, ts: nowMs, detail: "Honest streak restored voice shortcut!" });
       }
     }
     return events;

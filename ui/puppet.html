@@ -163,7 +163,7 @@
   <div class="app">
     <header class="bar">
       <div class="row">
-        <a href="index.html" class="btn icon" title="Studio">←</a>
+        <a href="arena.html" class="btn icon" title="Back to Arena">←</a>
         <strong style="font-size:14px;">Puppet</strong>
         <span data-version-badge class="mono muted" style="font-size:10px;"></span>
         <span class="mono muted"><span id="modeBadge">sim</span> · <strong id="trackMs" style="color:var(--ok)">0.0ms</strong></span>
@@ -331,7 +331,7 @@
     function buildDiagReport() {
       const vt = stream && stream.getVideoTracks ? stream.getVideoTracks()[0] : null;
       return JSON.stringify({
-        version: window.SMASH_VERSION || "2.8.0",
+        version: window.SMASH_VERSION || "5.0.0",
         url: location.href,
         userAgent: navigator.userAgent,
         viewport: `${window.innerWidth}x${window.innerHeight}`,

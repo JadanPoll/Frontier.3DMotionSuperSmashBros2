@@ -284,7 +284,24 @@ export function evaluateFingerCoords(mode, pts, opts = {}) {
  * approximate conditioning score κ_eff (higher = worse / closer to collapse).
  */
 export function auditCoordinateSystem(mode, pts, { samples = 80, yawDeg = 22, pitchDeg = 18, noise = 0.025, scale = 1 } = {}) {
-  const base = evaluateFingerCoords(mode, pts, { scale });
+  const makeHand3D = (p) => {
+    const sc = Math.max(1e-4, scale || Math.hypot(p.index.x - p.middle.x, p.index.y - p.middle.y) || 0.15);
+    const d3 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, (a.z || 0) - (b.z || 0));
+    const hasZ = ["thumb", "index", "middle", "ring"].some((k) => Math.abs(p[k].z || 0) > 1e-4);
+    if (!hasZ) return null;
+    return {
+      palmScale: sc,
+      facing: 1,
+      degenerate: false,
+      curls: { index: 180, middle: 180, ring: 180, pinky: 180 },
+      pinches3D: {
+        index: d3(p.thumb, p.index) / sc,
+        middle: d3(p.thumb, p.middle) / sc,
+        ring: d3(p.thumb, p.ring) / sc,
+      },
+    };
+  };
+  const base = evaluateFingerCoords(mode, pts, { scale, hand3d: mode === "pinch" ? makeHand3D(pts) : null });
   const baseKey = base.active.A ? "A" : base.active.B ? "B" : base.active.L ? "L" : "NONE";
 
   const rot3 = (p, ry, rx) => {
@@ -315,7 +332,7 @@ export function auditCoordinateSystem(mode, pts, { samples = 80, yawDeg = 22, pi
         z: r.z + gauss() * noise * scale,
       };
     }
-    const res = evaluateFingerCoords(mode, p2, { scale });
+    const res = evaluateFingerCoords(mode, p2, { scale, hand3d: mode === "pinch" ? makeHand3D(p2) : null });
     const k = res.active.A ? "A" : res.active.B ? "B" : res.active.L ? "L" : "NONE";
     if (res.degenerate) degCount++;
     if (k === baseKey) stable++;
@@ -419,26 +436,27 @@ export const DEFAULT_FINGER_POSES = [
  * Completely immune to 2D tip-to-tip foreshortening!
  */
 export function classifyFingerpose(hand3d) {
-  if (!hand3d || hand3d.degenerate) return { name: "NONE", curls: null };
+  if (!hand3d || hand3d.degenerate) return { name: "NONE", glyph: "·", curls: null };
   const c = hand3d.curls;
+  // Slightly wider bands reduce the deadzone between curled (<122) and open (>=135)
   const open = {
-    I: c.index >= 145,
-    M: c.middle >= 145,
-    R: c.ring >= 140,
-    P: c.pinky >= 135,
+    I: c.index >= 138,
+    M: c.middle >= 138,
+    R: c.ring >= 134,
+    P: c.pinky >= 130,
   };
   const curled = {
-    I: c.index < 115,
-    M: c.middle < 115,
-    R: c.ring < 115,
-    P: c.pinky < 115,
+    I: c.index < 122,
+    M: c.middle < 122,
+    R: c.ring < 122,
+    P: c.pinky < 122,
   };
-  if (open.I && open.M && open.R && open.P) return { name: "OPEN", glyph: "✋" };
-  if (curled.I && curled.M && curled.R && curled.P) return { name: "FIST", glyph: "✊" };
-  if (open.I && curled.M && curled.R && curled.P) return { name: "POINT", glyph: "☝" };
-  if (open.I && open.M && curled.R && curled.P) return { name: "PEACE", glyph: "✌" };
-  if (open.I && curled.M && curled.R && open.P) return { name: "ROCK", glyph: "🤘" };
-  return { name: "NONE", glyph: "·" };
+  if (open.I && open.M && open.R && open.P) return { name: "OPEN", glyph: "✋", curls: c };
+  if (curled.I && curled.M && curled.R && curled.P) return { name: "FIST", glyph: "✊", curls: c };
+  if (open.I && curled.M && curled.R && curled.P) return { name: "POINT", glyph: "☝", curls: c };
+  if (open.I && open.M && curled.R && curled.P) return { name: "PEACE", glyph: "✌", curls: c };
+  if (open.I && curled.M && curled.R && open.P) return { name: "ROCK", glyph: "🤘", curls: c };
+  return { name: "NONE", glyph: "·", curls: c };
 }
 
 /** N-frame majority vote gate (kills single-frame jitter spikes). */
@@ -490,11 +508,7 @@ export class SealChain {
     return null;
   }
   progress(recipeSeq) {
-    let matched = 0;
     const labels = this.history.map((h) => h.label);
-    for (let i = 0; i < recipeSeq.length && i < labels.length; i++) {
-      if (labels[labels.length - 1 - i] === recipeSeq[recipeSeq.length - 1 - i]) matched++;
-    }
     // Check longest prefix of recipe matching suffix of history
     for (let k = Math.min(recipeSeq.length, labels.length); k >= 1; k--) {
       let ok = true;

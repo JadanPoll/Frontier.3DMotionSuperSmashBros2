@@ -32,25 +32,29 @@ smash_motion/bindings.py         Smash-style button map: TAP / HOLD / COMBO + pr
 smash_motion/runner.py           Live webcam runner (dry-run by default; --send-keys for emulator input)
 ```
 
-- **Motion Smash Arena — ALL-IN-ONE (`ui/arena.html`, v3.0.0)**: [Open live](https://raw.githack.com/JadanPoll/Frontier.3DMotionSuperSmashBros2/refs/heads/main/ui/arena.html) — unified zero-scroll Wii-U-style test room combining **Fingers** (Fingerpose curls + tight `0.28` 3D pinch + `Rank Y`), **Body** (MediaPipe Pose Lite), **Jutsu** (`OPEN → FIST → POINT` = `🔥 FIREBALL`, `PEACE → FIST → ROCK` = `🌩 CHIDORI`), live skeleton fighter, Web Audio SFX, and **persistent `localStorage` telemetry**.
-- **Mii-like Pose & Controls Studio (`ui/index.html`)**: [Open live](https://raw.githack.com/JadanPoll/Frontier.3DMotionSuperSmashBros2/refs/heads/main/ui/index.html) — customize poses, transitions, and export `profile.json`.
+- **Motion Smash Arena (`ui/arena.html`, v5.0.0)**: [Open live](https://raw.githack.com/JadanPoll/Frontier.3DMotionSuperSmashBros2/refs/heads/main/ui/arena.html) — unified modular ES app combining **Fingers**, **Body**, **Zones**, **Boxing**, **Jutsu** (`OPEN → FIST → POINT` = `🔥 FIREBALL`, `PEACE → FIST → ROCK` = `🌩 CHIDORI`, 2-hand seals), **BroadcastChannel receiver** (replaces `dojo.html`), **Virtual Articulated Hands Replay Studio** (sculpted shaded 21-landmark hands, not sticks!), Web Audio SFX, and persistent telemetry.
+- **Pose & Controls Studio (`ui/index.html`)**: [Open live](https://raw.githack.com/JadanPoll/Frontier.3DMotionSuperSmashBros2/refs/heads/main/ui/index.html) — customize poses, transitions, and export `profile.json`.
 - **HSV Color-Dot Lab (`ui/puppet.html`)**: [Open live](https://raw.githack.com/JadanPoll/Frontier.3DMotionSuperSmashBros2/refs/heads/main/ui/puppet.html) — `160×120` colored-glove tracker + MediaPipe Hands `✨ Auto` handoff + Monte Carlo coordinate audit.
-- **Cache-safe GitHack versioning (`ui/js/version.js`)**: automatically checks `commits/main` (`cache: 'no-store'`) and redirects `raw.githack.com` to the immutable commit-pinned `rawcdn.githack.com/<sha>/...` URL so stale CDN copies never linger.
+- **Modular UI architecture (`ui/css/theme.css`, `ui/js/`)**: `version.js` (single source of truth), `vision.js` (shared camera + MediaPipe loader), `evaluators.js` (pure gesture/body/zone/boxing/jutsu pipeline), `virtual-hands.js` (procedural 21-landmark articulated hand generator + sculpted renderer + 9 replay clips), `renderer.js`, `audio.js`, `constants.js`, `bus.js`, `engine.js`, and `telemetry.js`.
 - **Latency & Complexity Analysis (`docs/latency_budget.md`)**: stage-by-stage breakdown from intended human action → in-game input.
 - **Portable `profile.json`**: exact same schema shared between `ui/index.html` and `smash_motion/runner.py`.
 - **Legacy archive**: the original README notes are preserved at [`docs/legacy_readme_notes.md`](docs/legacy_readme_notes.md).
 
 ## Quickstart
 
-### 1. Run the test suite & latency check
+### 1. Run the test suites (Python engine + JS virtual articulated hand replays)
 ```bash
 python3 -m unittest discover -s tests -v
+node tests/test_ui_replay.mjs
 ```
 
-### 2. Customize poses & Smash buttons
+### 2. Try Virtual Articulated Hands (no webcam needed!)
+Open `ui/arena.html` and click **🎬 Replay** (or press `Space`) to watch sculpted 21-landmark virtual hands drive every mode live (`Auto Showcase`, `Fireball Jutsu`, `Chidori Jutsu`, `2-Hand Seals`, `Shadow Boxing`, `Palm Compass`, `Index+Mid Pair`, `Stage Zone Tour`, and `3D Pinch`).
+
+### 3. Customize poses & Smash buttons
 Open `ui/index.html` in your browser, tune your poses & transitions, and click **Export profile.json**.
 
-### 3. Run live with MediaPipe Pose (desktop)
+### 4. Run live with MediaPipe Pose (desktop)
 ```bash
 pip install mediapipe opencv-python pyautogui
 python3 -m smash_motion.runner --profile smash_motion_profile.json
