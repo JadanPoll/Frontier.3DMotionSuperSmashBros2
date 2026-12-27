@@ -28,15 +28,15 @@ export function handDirVec(lm) {
 }
 
 /**
- * Deterministically maps detected hands to Player 1 (left) and Player 2 (right).
+ * Deterministically maps detected hands to Player 1 (left) and Player 2 (right)
+ * using mirrored selfie screen X (`mx = 1 - wrist.x`), which always matches the
+ * mirrored PiP video preview and avoids MediaPipe's flaky Left/Right label flips.
  *
- * On a mirrored front-facing selfie camera (facingMode: "user"), MediaPipe labels
- * the user's physical RIGHT hand as "Left" and physical LEFT hand as "Right".
  * - 2+ hands: sorted by mirrored X so leftmost = P1, rightmost = P2.
- * - 1 hand (user's physical RIGHT): user takes the place of P2 (p1 = null, p2 = hand).
- * - 1 hand (user's physical LEFT): 1-player mode (p1 = hand, p2 = null).
+ * - 1 hand on RIGHT half (mx >= 0.50, hysteresis >= 0.44 if already P2): P2 solo.
+ * - 1 hand on LEFT half  (mx <  0.50, hysteresis <= 0.56 if already 1P): 1P mode.
  */
-export function assignPlayerHands(hands, handednesses = []) {
+export function assignPlayerHands(hands, prevMode = "1P") {
   if (!hands || hands.length === 0) {
     return { p1: null, p2: null, autoTwoP: false, modeLabel: "1P" };
   }
@@ -45,12 +45,12 @@ export function assignPlayerHands(hands, handednesses = []) {
     return { p1: sorted[0], p2: sorted[1], autoTwoP: true, modeLabel: "2P" };
   }
   const h = hands[0];
-  const cat = handednesses?.[0]?.[0]?.categoryName || handednesses?.[0]?.categoryName || null;
-  let isUserRightHand;
-  if (cat === "Left") isUserRightHand = true;        // selfie-mirrored right hand
-  else if (cat === "Right") isUserRightHand = false; // selfie-mirrored left hand
-  else isUserRightHand = (1 - h[0].x) > 0.52;        // fallback: mirrored screen right half
-  if (isUserRightHand) {
+  const mx = 1 - h[0].x;
+  let isRightSide;
+  if (prevMode === "P2") isRightSide = mx >= 0.44;
+  else if (prevMode === "1P") isRightSide = mx > 0.56;
+  else isRightSide = mx >= 0.50;
+  if (isRightSide) {
     return { p1: null, p2: h, autoTwoP: true, modeLabel: "P2" };
   }
   return { p1: h, p2: null, autoTwoP: false, modeLabel: "1P" };

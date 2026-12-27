@@ -252,7 +252,7 @@ export function drawSecondPlayerHand(ctx, handLm, evaluatorP2, { gain = 1.8, yGa
   };
   drawArticulatedHand(ctx, handLm, pt, {
     baseColor: "#ef4444",
-    isSecondary: true,
+    isSecondary: false,
     wireframe,
     label: "P2",
   });

@@ -27,6 +27,7 @@ const sfx = new SoundEngine();
 const vision = new VisionManager(video);
 const evaluator = new MotionEvaluator();
 const evaluatorP2 = new MotionEvaluator();
+evaluatorP2.restCenter.x = 0.28; // right side of mirrored selfie preview
 const replay = new VirtualHandPlayer();
 
 let appMode = "boxing";
@@ -310,7 +311,7 @@ function processInput(now, dtMs) {
   let res = null;
   if (ok) {
     const forceTwoP = !!$("twoPlayerToggle")?.checked;
-    const assigned = assignPlayerHands(det.hands, det.handednesses);
+    const assigned = assignPlayerHands(det.hands, playerModeLabel);
     const { p1, p2 } = assigned;
     autoTwoP = forceTwoP || assigned.autoTwoP;
     playerModeLabel = assigned.modeLabel;
@@ -683,6 +684,7 @@ $("resetMatchBtn").onclick = () => {
   combo = 0;
   evaluator.resetMatch();
   evaluatorP2.resetMatch();
+  evaluatorP2.restCenter.x = 0.28;
   $("pPct").textContent = "0%"; $("cPct").textContent = "0%"; $("comboHud").textContent = "0";
   callout("RESET!", "#38bdf8", 35);
 };
