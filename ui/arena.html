@@ -257,7 +257,8 @@
     </div>
     <label>Finger Coordinate System
       <select id="coordSel">
-        <option value="fingerpose" selected>Fingerpose Curls (best for Jutsu!)</option>
+        <option value="compass" selected>Palm Compass (←→↑↓ + Bunch/Spread)</option>
+        <option value="fingerpose">Fingerpose Curls (best for Jutsu!)</option>
         <option value="pinch3d">3D Pinch (tight palm units)</option>
         <option value="rank_height">Rank Y (lift Index/Mid/Ring)</option>
       </select>
@@ -344,6 +345,13 @@
       tipOut: [false, false, false, false, false],
       ratio: 0.82,
       flash: 0,
+    };
+    const compassState = {
+      dir: "CENTER",      // "UP" | "DOWN" | "LEFT" | "RIGHT" | "CENTER"
+      dx: 0, dy: 0,       // normalized mirrored pointing vector
+      cohesion: "NEUTRAL",// "BUNCHED" | "NEUTRAL" | "SPREAD"
+      spread: 0,          // centroid spread / palmScale
+      normal: "FRONT",    // "FRONT" | "BACK" | "EDGE"
     };
 
     let appMode = "fingers"; // "fingers" | "body" | "zones" | "jutsu"
@@ -812,11 +820,61 @@
       }
     }
 
+    // ---- Palm Compass Invariant (Direction + Centroid Cohesion + Palm Normal) ----
+    function evaluateHandCompass(lm, h3, ms, now) {
+      const w = lm[0];
+      const sc = Math.max(0.05, h3?.palmScale || Math.hypot(lm[9].x - w.x, lm[9].y - w.y));
+      const f4 = [8, 12, 16, 20];
+      let cx = 0, cy = 0, cz = 0;
+      for (const i of f4) { cx += lm[i].x; cy += lm[i].y; cz += lm[i].z; }
+      cx /= 4; cy /= 4; cz /= 4;
+
+      // Mirrored direction vector from wrist -> fingertip centroid
+      const dx = -(cx - w.x) / sc;
+      const dy = (cy - w.y) / sc;
+      const mag = Math.hypot(dx, dy);
+      compassState.dx = mag > 0.01 ? dx / mag : 0;
+      compassState.dy = mag > 0.01 ? dy / mag : 0;
+
+      if (mag < 0.72) compassState.dir = "CENTER";
+      else if (Math.abs(dx) >= Math.abs(dy)) compassState.dir = dx > 0 ? "RIGHT" : "LEFT";
+      else compassState.dir = dy > 0 ? "DOWN" : "UP";
+
+      // Fingertip cohesion (distance from their OWN centroid — separates Spear/Bunched from Fan/Spread!)
+      let sumD = 0;
+      for (const i of f4) {
+        sumD += Math.hypot(lm[i].x - cx, lm[i].y - cy, (lm[i].z - cz) * 0.5) / sc;
+      }
+      const spread = sumD / 4;
+      compassState.spread = spread;
+      compassState.cohesion = spread < 0.42 ? "BUNCHED" : (spread > 0.62 ? "SPREAD" : "NEUTRAL");
+      compassState.normal = (h3?.facing ?? 1) >= 0.42 ? "FLAT" : "EDGE";
+
+      // Actions ONLY fire when in compass mode
+      if (appMode === "fingers" && $("coordSel").value === "compass") {
+        liveDegen = false; // Compass thrives on edge/sideways poses — no false red warning!
+        const isJab = compassState.dir === "RIGHT" && compassState.cohesion !== "SPREAD";
+        const isUp = compassState.dir === "UP" && compassState.cohesion !== "SPREAD";
+        const isGuard = compassState.dir === "DOWN" || (compassState.dir === "CENTER" && compassState.cohesion === "BUNCHED");
+        const stA = latches.jab.update(isJab, !isJab, now);
+        const stB = latches.upper.update(isUp, !isUp, now);
+        const stL = latches.guard.update(isGuard, !isGuard, now);
+        const stS = burstLatch.update(compassState.cohesion === "SPREAD", spread < 0.50, now);
+        if (stA === "fire") triggerMove("jab", `compass:RIGHT`, Math.round(ms + 24));
+        if (stB === "fire") triggerMove("upper", `compass:UP`, Math.round(ms + 26));
+        if (stL === "fire") triggerMove("guard", `compass:${compassState.dir}`, Math.round(ms + 20));
+        else if (stL === "held") state.p.shield = Math.max(state.p.shield, 12);
+        if (stS === "fire") { burstState.flash = 1; triggerMove("fsmash", "compass:SPREAD", Math.round(ms + 26)); }
+        if (stA === "held_blocked") telemetry.heldBlock(appMode, "jab");
+        if (stB === "held_blocked") telemetry.heldBlock(appMode, "upper");
+      }
+    }
+
     // ---- Rendering ----
     function drawAbstractSkeleton(x, y, col, shield) {
       ctx.save();
       if (shield > 0) {
-        ctx.beginPath(); ctx.arc(x, y - 70, 74, 0, Math.PI * 2);
+        ctx.beginPath(); ctx.arc(x, y - 96, 86, 0, Math.PI * 2);
         ctx.fillStyle = "rgba(56,189,248,0.22)"; ctx.fill();
         ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 3; ctx.stroke();
       }
@@ -839,16 +897,62 @@
           ctx.beginPath(); ctx.ellipse(x, FLOOR_Y - 2, 40, 5, 0, 0, Math.PI * 2); ctx.stroke();
         }
       } else if (liveHandLm) {
+        const blowUp = appMode === "fingers" || appMode === "jutsu";
         const pt = appMode === "zones"
           ? (i) => mapZonePoint(liveHandLm[i])
           : (i) => {
-              const w = liveHandLm[0], sc = 360;
-              return [x + (w.x - liveHandLm[i].x) * sc, y - 15 + (liveHandLm[i].y - w.y) * sc];
+              const p9 = liveHandLm[9];
+              const sc = blowUp ? 520 : 360;
+              const cy = blowUp ? y - 122 : y - 48;
+              return [x + (p9.x - liveHandLm[i].x) * sc, cy + (liveHandLm[i].y - p9.y) * sc];
             };
 
-        // Palm-centered radial spread burst ring (shows exact 5/5 threshold!)
-        if (appMode === "fingers" || appMode === "zones") {
-          const [px, py] = pt(9);
+        const cm = $("coordSel").value;
+        const showCompass = appMode === "jutsu" || (appMode === "fingers" && cm === "compass");
+        const [px, py] = pt(9);
+
+        // Blown-up Palm Compass Arrow + Bunch/Spread Halo + Label (zero squinting!)
+        if (showCompass) {
+          const arrows = { UP: "↑", DOWN: "↓", LEFT: "←", RIGHT: "→", CENTER: "●" };
+          const cCol = compassState.cohesion === "SPREAD" ? "#fde047"
+            : compassState.cohesion === "BUNCHED" ? "#38bdf8" : "#94a3b8";
+
+          // Fingertip centroid halo (shows Bunched vs Spread right on the fingertips)
+          const f4 = [8, 12, 16, 20];
+          let gx = 0, gy = 0;
+          for (const i of f4) { const [tx, ty] = pt(i); gx += tx; gy += ty; }
+          gx /= 4; gy /= 4;
+          const haloR = Math.max(20, (compassState.spread * 78) + burstState.flash * 22);
+          ctx.save();
+          ctx.setLineDash(compassState.cohesion === "BUNCHED" ? [5, 4] : [10, 6]);
+          ctx.beginPath(); ctx.arc(gx, gy, haloR, 0, Math.PI * 2);
+          ctx.strokeStyle = cCol; ctx.lineWidth = compassState.cohesion === "NEUTRAL" ? 1.5 : 3;
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          // Big directional compass arrow from palm center
+          if (compassState.dir !== "CENTER") {
+            const ax = px + compassState.dx * 112;
+            const ay = py + compassState.dy * 112;
+            ctx.strokeStyle = cCol; ctx.lineWidth = 4; ctx.globalAlpha = 0.72;
+            ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(ax, ay); ctx.stroke();
+            ctx.beginPath(); ctx.arc(ax, ay, 6, 0, Math.PI * 2); ctx.fillStyle = cCol; ctx.fill();
+            ctx.globalAlpha = 1;
+          }
+
+          // Instant-read HUD badge above the blown-up hand
+          const badgeY = Math.max(76, py - 140);
+          const label = `${arrows[compassState.dir]} ${compassState.dir} · ${compassState.cohesion} · ${compassState.normal}`;
+          ctx.font = "800 13px ui-monospace, monospace"; ctx.textAlign = "center";
+          ctx.fillStyle = "rgba(8,13,24,0.82)";
+          ctx.fillRect(px - 122, badgeY - 16, 244, 24);
+          ctx.strokeStyle = cCol; ctx.lineWidth = 1.5;
+          ctx.strokeRect(px - 122, badgeY - 16, 244, 24);
+          ctx.fillStyle = cCol;
+          ctx.fillText(label, px, badgeY + 1);
+          ctx.restore();
+        } else if (appMode === "fingers" || appMode === "zones") {
+          // Palm-centered radial spread burst ring (shows exact 5/5 threshold!)
           const [wx, wy] = pt(0);
           const palmPx = Math.max(18, Math.hypot(px - wx, py - wy));
           const ringR = palmPx * burstState.ratio + burstState.flash * 26;
@@ -874,8 +978,8 @@
           ctx.restore();
         }
 
-        ctx.strokeStyle = liveDegen && appMode !== "zones" ? "#ef4444" : col;
-        ctx.lineWidth = 5; ctx.lineCap = "round";
+        ctx.strokeStyle = liveDegen && appMode !== "zones" && !showCompass ? "#ef4444" : col;
+        ctx.lineWidth = blowUp ? 7 : 5; ctx.lineCap = "round";
         for (const [a, b] of HAND_CONNECTIONS) {
           const [x1, y1] = pt(a), [x2, y2] = pt(b);
           ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
@@ -883,8 +987,9 @@
         const cols = ["#22d3ee", "#4ade80", "#e879f9", "#facc15", "#fb923c"];
         HAND_TIPS.forEach((tip, i) => {
           const [tx, ty] = pt(tip);
-          const outside = (appMode === "fingers" || appMode === "zones") && burstState.tipOut[i];
-          ctx.beginPath(); ctx.arc(tx, ty, outside ? 8 : 6.5, 0, Math.PI * 2);
+          const outside = !showCompass && (appMode === "fingers" || appMode === "zones") && burstState.tipOut[i];
+          const dotR = blowUp ? (outside ? 10 : 9) : (outside ? 8 : 6.5);
+          ctx.beginPath(); ctx.arc(tx, ty, dotR, 0, Math.PI * 2);
           ctx.fillStyle = outside ? "#fde047" : cols[i]; ctx.fill();
           if (outside) {
             ctx.strokeStyle = "#f59e0b"; ctx.lineWidth = 2; ctx.stroke();
@@ -955,6 +1060,9 @@
         telemetry.mpFrame(ms, ok, h3 ? h3.facing : null);
         if (!ok || !h3) return;
 
+        // Always update Palm Compass metrics for blown-up HUD & cohesion feedback
+        evaluateHandCompass(liveHandLm, h3, ms, now);
+
         if (appMode === "zones") {
           // Track index tip + palm center directly in stage world coordinates
           const probes = [mapZonePoint(liveHandLm[8]), mapZonePoint(liveHandLm[9])];
@@ -967,33 +1075,37 @@
           if (fired) triggerMove(fired.move, `jutsu:${fired.id}`, Math.round(ms + 38));
           else if (g !== "NONE") sfx("seal");
         } else {
-          evaluatePalmBurst(liveHandLm, h3, ms, now);
           const cm = $("coordSel").value;
-          if (cm === "fingerpose") {
-            const g = voteGate.push(classifyFingerpose(h3).name);
-            const stA = latches.jab.update(g === "POINT", g !== "POINT", now);
-            const stB = latches.upper.update(g === "PEACE", g !== "PEACE", now);
-            const stL = latches.guard.update(g === "FIST", g !== "FIST", now);
-            const stS = latches.fsmash.update(g === "ROCK", g !== "ROCK", now);
-            if (stA === "fire") triggerMove("jab", "fp:POINT", Math.round(ms + 30));
-            if (stB === "fire") triggerMove("upper", "fp:PEACE", Math.round(ms + 32));
-            if (stL === "fire") triggerMove("guard", "fp:FIST", Math.round(ms + 24));
-            if (stS === "fire") triggerMove("fsmash", "fp:ROCK", Math.round(ms + 35));
-            if (stA === "held_blocked") telemetry.heldBlock(appMode, "jab");
-            if (stB === "held_blocked") telemetry.heldBlock(appMode, "upper");
+          if (cm === "compass") {
+            // Already evaluated & triggered inside evaluateHandCompass() above!
           } else {
-            const pts = { thumb: liveHandLm[4], index: liveHandLm[8], middle: liveHandLm[12], ring: liveHandLm[16] };
-            const thresh3d = Number($("pinchSlider").value) / 100;
-            const r = evaluateFingerCoords(cm === "pinch3d" ? "pinch" : "rank_height", pts, {
-              hand3d: h3, pinch3dThresh: thresh3d, scale: h3.palmScale,
-            });
-            liveDegen = r.degenerate;
-            const stA = latches.jab.update(r.active.A, !r.active.A, now);
-            const stB = latches.upper.update(r.active.B, !r.active.B, now);
-            const stL = latches.guard.update(r.active.L, !r.active.L, now);
-            if (stA === "fire") triggerMove("jab", `${cm}:A`, Math.round(ms + 28));
-            if (stB === "fire") triggerMove("upper", `${cm}:B`, Math.round(ms + 32));
-            if (stL === "fire") triggerMove("guard", `${cm}:L`, Math.round(ms + 24));
+            evaluatePalmBurst(liveHandLm, h3, ms, now);
+            if (cm === "fingerpose") {
+              const g = voteGate.push(classifyFingerpose(h3).name);
+              const stA = latches.jab.update(g === "POINT", g !== "POINT", now);
+              const stB = latches.upper.update(g === "PEACE", g !== "PEACE", now);
+              const stL = latches.guard.update(g === "FIST", g !== "FIST", now);
+              const stS = latches.fsmash.update(g === "ROCK", g !== "ROCK", now);
+              if (stA === "fire") triggerMove("jab", "fp:POINT", Math.round(ms + 30));
+              if (stB === "fire") triggerMove("upper", "fp:PEACE", Math.round(ms + 32));
+              if (stL === "fire") triggerMove("guard", "fp:FIST", Math.round(ms + 24));
+              if (stS === "fire") triggerMove("fsmash", "fp:ROCK", Math.round(ms + 35));
+              if (stA === "held_blocked") telemetry.heldBlock(appMode, "jab");
+              if (stB === "held_blocked") telemetry.heldBlock(appMode, "upper");
+            } else {
+              const pts = { thumb: liveHandLm[4], index: liveHandLm[8], middle: liveHandLm[12], ring: liveHandLm[16] };
+              const thresh3d = Number($("pinchSlider").value) / 100;
+              const r = evaluateFingerCoords(cm === "pinch3d" ? "pinch" : "rank_height", pts, {
+                hand3d: h3, pinch3dThresh: thresh3d, scale: h3.palmScale,
+              });
+              liveDegen = r.degenerate;
+              const stA = latches.jab.update(r.active.A, !r.active.A, now);
+              const stB = latches.upper.update(r.active.B, !r.active.B, now);
+              const stL = latches.guard.update(r.active.L, !r.active.L, now);
+              if (stA === "fire") triggerMove("jab", `${cm}:A`, Math.round(ms + 28));
+              if (stB === "fire") triggerMove("upper", `${cm}:B`, Math.round(ms + 32));
+              if (stL === "fire") triggerMove("guard", `${cm}:L`, Math.round(ms + 24));
+            }
           }
         }
       }
