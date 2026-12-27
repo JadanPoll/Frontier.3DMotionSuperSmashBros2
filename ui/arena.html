@@ -1628,7 +1628,10 @@
         evaluateIndexMiddlePair(liveHandLm, h3, ms, now);
         evaluateTwoHandInvariants(hands, ms, now);
 
-        if (appMode === "zones") {
+        if (appMode === "boxing") {
+          updateRestCenter(liveHandLm[0]);
+          evaluateBoxingHand(liveHandLm, h3, ms, now);
+        } else if (appMode === "zones") {
           // Gently re-zero toward relaxed/camped hand (drift correction + anti-camp!)
           updateRestCenter(liveHandLm[0]);
           // Track index tip + palm center using exact same anchored C:D gain transform as skeleton!
