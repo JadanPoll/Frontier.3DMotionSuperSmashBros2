@@ -267,6 +267,9 @@
     <label>3D Pinch Tightness <span id="pinchVal" class="mono">0.26 palm</span>
       <input id="pinchSlider" type="range" min="16" max="42" value="26" />
     </label>
+    <label>Zone Travel Gain <span id="gainVal" class="mono">1.8×</span>
+      <input id="gainSlider" type="range" min="10" max="30" value="18" />
+    </label>
     <label>Bot Reaction Speed
       <select id="botSel">
         <option value="220" selected>Human (220ms)</option>
@@ -658,9 +661,21 @@
       return v >= minVis && lm.x >= -0.05 && lm.x <= 1.05 && lm.y >= -0.05 && lm.y <= 0.96;
     }
 
-    function mapZonePoint(lm) {
-      // Natural mirror across P1 playbox so fingertips/wrists reach Floor, Orb, and Ceiling effortlessly.
-      return [120 + (1 - lm.x) * 470, 74 + lm.y * 316];
+    function mapZonePoint(lm, anchor = null) {
+      // C:D travel gain amplifies wrist/palm movement so small hand flicks sweep the whole stage
+      // while keeping local finger proportions 100% undistorted!
+      const gain = Number($("gainSlider")?.value || 18) / 10;
+      const a = anchor || lm;
+      const ax = 0.5 + (a.x - 0.5) * gain;
+      const ay = 0.5 + (a.y - 0.5) * gain;
+      const bx = 120 + (1 - ax) * 470;
+      const by = 74 + ay * 316;
+      const dx = -(lm.x - a.x) * 470;
+      const dy = (lm.y - a.y) * 316;
+      return [
+        Math.max(40, Math.min(720, bx + dx)),
+        Math.max(40, Math.min(410, by + dy)),
+      ];
     }
 
     function getBodyTransform(x, y, lm) {
@@ -1031,7 +1046,7 @@
       } else if (liveHandLm) {
         const blowUp = appMode === "fingers" || appMode === "jutsu";
         const pt = appMode === "zones"
-          ? (i) => mapZonePoint(liveHandLm[i])
+          ? (i) => mapZonePoint(liveHandLm[i], liveHandLm[0])
           : (i) => {
               const p9 = liveHandLm[9];
               const sc = blowUp ? 520 : 360;
@@ -1428,6 +1443,7 @@
     $("gearBtn").onclick = () => $("drawer").classList.toggle("hidden");
     $("closeDrawerBtn").onclick = () => $("drawer").classList.add("hidden");
     $("pinchSlider").oninput = (e) => $("pinchVal").textContent = `${(Number(e.target.value) / 100).toFixed(2)} palm`;
+    $("gainSlider").oninput = (e) => $("gainVal").textContent = `${(Number(e.target.value) / 10).toFixed(1)}×`;
     $("botSel").onchange = (e) => { botMs = Number(e.target.value); };
     $("resetMatchBtn").onclick = () => {
       state.p.pct = 0; state.c.pct = 0; combo = 0;

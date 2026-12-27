@@ -10,7 +10,7 @@
   'use strict';
   const REPO = 'JadanPoll/Frontier.3DMotionSuperSmashBros2';
   const BRANCH = 'main';
-  const VERSION = '3.6.1';
+  const VERSION = '3.7.0';
   window.SMASH_VERSION = VERSION;
 
   const isGithack = /(^|\.)githack\.com$/i.test(location.hostname);
