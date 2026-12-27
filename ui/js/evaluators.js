@@ -66,7 +66,7 @@ export class MotionEvaluator {
     this.pairState = { active: false, dist: 0, dot: 0, rel: "NONE" };
     this.imState = { locked: false, dir: "NONE", agree: 0, gap: 0, split: false, dx: 0, dy: 0 };
     this.boxState = {
-      shape: "IDLE", dir: "CENTER", jawGap: 0.5, topSpread: 0.4, flatY: 1.0,
+      shape: "IDLE", dir: "CENTER", jawGap: 0.5, topSpread: 0.4, ext: 1.7, flatY: 1.0,
       prevX: 0.5, lastMove: "READY", lastSpecialAt: -Infinity,
     };
     this.boxShapeGate = new VoteGate(3, 2);
@@ -296,23 +296,40 @@ export class MotionEvaluator {
     const vx = -(wRaw.x - this.boxState.prevX);
     this.boxState.prevX = wRaw.x;
 
+    // Isotropic 3D finger extension (wrist -> fingertips [8,12,16,20]) normalized by palmScale3D.
+    // Extended hand (SNAKE/FISH/TEETH): ~1.55-1.95; closed FIST: ~0.70-1.15.
+    const f4 = [8, 12, 16, 20];
+    let extSum = 0;
+    for (const i of f4) {
+      extSum += Math.hypot(lmIso[i].x - w.x, lmIso[i].y - w.y, (lmIso[i].z || 0) - (w.z || 0));
+    }
+    const ext = (extSum * 0.25) / sc;
+
     // Raw-space Y for floor rail height threshold (matches rendered stage rail)
     const isLow = wRaw.y >= this.restCenter.y + 0.14;
     const isFlatShield = isLow && (flatY < 0.34 || wRaw.y >= this.restCenter.y + 0.22);
 
-    // Hysteretic shape classification (eliminates single-frame boundary wobble)
+    // Hysteretic shape classification (FIST gate eliminates closed-hand SNAKE/FISH false fires!)
     const prevShape = this.boxState.shape;
+    const fistEnter = ext < 1.24;
+    const fistStay = prevShape === "FIST" && ext < 1.38;
+    const isFist = !isFlatShield && (fistEnter || fistStay);
+
     const fishEnter = jawGap < 0.34 && topSpread < 0.48;
     const fishStay = prevShape === "FISH" && jawGap < 0.44 && topSpread < 0.56;
-    const isFish = !isFlatShield && (fishEnter || fishStay);
+    const isFish = !isFlatShield && !isFist && (fishEnter || fishStay);
 
     const teethEnter = jawGap >= 0.74;
-    const teethStay = prevShape === "TEETH" && jawGap >= 0.62;
-    const isTeeth = !isFlatShield && !isFish && (teethEnter || teethStay);
+    const teethStay = prevShape === "TEETH" && jawGap >= 0.68;
+    const isTeeth = !isFlatShield && !isFist && !isFish && (teethEnter || teethStay);
 
-    const isSnakeRaw = !isFlatShield && !isFish && !isTeeth && topSpread < 0.42;
+    const isSnakeRaw = !isFlatShield && !isFist && !isFish && !isTeeth && topSpread < 0.42;
 
-    const rawShape = isFlatShield ? "FLAT_SHIELD" : isFish ? "FISH" : isTeeth ? "TEETH" : isSnakeRaw ? "SNAKE" : "IDLE";
+    const rawShape = isFlatShield ? "FLAT_SHIELD"
+      : isFist ? "FIST"
+      : isFish ? "FISH"
+      : isTeeth ? "TEETH"
+      : isSnakeRaw ? "SNAKE" : "IDLE";
     const settled = this.boxShapeGate.push(rawShape);
     const activeShape = isFlatShield ? "FLAT_SHIELD" : (settled === "NONE" ? rawShape : settled);
 
@@ -324,6 +341,7 @@ export class MotionEvaluator {
 
     this.boxState.jawGap = jawGap;
     this.boxState.topSpread = topSpread;
+    this.boxState.ext = ext;
     this.boxState.flatY = flatY;
     this.boxState.dir = this.compassState.dir;
     this.boxState.shape = activeShape;
@@ -341,6 +359,14 @@ export class MotionEvaluator {
       }
     }
     if (isFlatShield) return;
+    if (activeShape === "FIST") {
+      // Closed FIST is a clean neutral/rest state — blocks all accidental SNAKE/FISH/TEETH fires!
+      this.boxLatches.a.update(false, true, now);
+      this.boxLatches.z.update(false, true, now);
+      this.boxLatches.b.update(false, true, now);
+      this.boxLatches.smash.update(false, true, now);
+      return;
+    }
 
     const stZ = this.boxLatches.z.update(activeShape === "FISH", jawGap > 0.44, now);
     if (stZ === "fire") {

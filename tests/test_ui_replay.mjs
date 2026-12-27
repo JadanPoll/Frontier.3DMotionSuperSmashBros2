@@ -189,7 +189,7 @@ test("Snapping FISH -> TEETH -> FISH rapidly never fires a false SNAKE ghost-jab
   assert.equal(snakeMoves.length, 0, `Expected ZERO ghost SNAKE moves during FISH<->TEETH snap, got [${fired}]`);
 });
 
-test("3D perturbation & ill-conditioning audit bounds for SNAKE/FISH/TEETH", () => {
+test("3D perturbation & ill-conditioning audit bounds for FIST/SNAKE/FISH/TEETH", () => {
   // Deterministic PRNG so audit bounds are reproducible in CI/local runs
   let seed = 42;
   const rand = () => {
@@ -220,7 +220,9 @@ test("3D perturbation & ill-conditioning audit bounds for SNAKE/FISH/TEETH", () 
       if (ev.boxState.shape === expectShape) stable++;
       else flipped++;
       const j = ev.boxState.jawGap;
-      const margin = Math.max(0.005, Math.min(Math.abs(j - 0.34), Math.abs(j - 0.74)));
+      const margin = expectShape === "FIST"
+        ? Math.max(0.005, Math.abs(ev.boxState.ext - 1.24))
+        : Math.max(0.005, Math.min(Math.abs(j - 0.34), Math.abs(j - 0.74)));
       if (margin < minMargin) minMargin = margin;
       if (margin > maxMargin) maxMargin = margin;
     }
@@ -233,6 +235,7 @@ test("3D perturbation & ill-conditioning audit bounds for SNAKE/FISH/TEETH", () 
 
   console.log("\n  Boxing perturbation bounds (aspect=0.75, 0..360° roll):");
   for (const [label, pose, expect] of [
+    ["FIST",  NAMED_POSES.fist,  "FIST"],
     ["SNAKE", NAMED_POSES.snake, "SNAKE"],
     ["FISH",  NAMED_POSES.fish,  "FISH"],
     ["TEETH", NAMED_POSES.teeth, "TEETH"],
@@ -243,11 +246,21 @@ test("3D perturbation & ill-conditioning audit bounds for SNAKE/FISH/TEETH", () 
       `    ${label.padEnd(5)} | mod: stab=${(mod.stability * 100).toFixed(1)}% flip=${(mod.flipRate * 100).toFixed(1)}% dg=${(mod.degenRate * 100).toFixed(1)}% κ=${mod.condEff.toFixed(1)}` +
       ` | ill(edge 84°): stab=${(ill.stability * 100).toFixed(1)}% flip=${(ill.flipRate * 100).toFixed(1)}% dg=${(ill.degenRate * 100).toFixed(1)}% κ=${ill.condEff.toFixed(1)}`
     );
-    // Honest bound: moderate real-world rotation + jitter should stay >= 85% stable
     assert.ok(mod.stability >= 0.85, `${label} moderate stability too low: ${(mod.stability * 100).toFixed(1)}%`);
-    // Honest bound: extreme edge-on (84±5°) must flag degeneracy on most frames
     assert.ok(ill.degenRate >= 0.60, `${label} ill-conditioned edge-on should flag degeneracy, got ${(ill.degenRate * 100).toFixed(1)}%`);
   }
+});
+
+test("Holding closed FIST fires zero SNAKE/FISH/TEETH moves", () => {
+  const ev = new MotionEvaluator();
+  const fired = [];
+  const lm = buildArticulatedHand({ ...NAMED_POSES.fist, wx: 0.50, wy: 0.48 });
+  for (let i = 0; i < 12; i++) {
+    const r = ev.evaluateHands([lm], { appMode: "boxing", coordMode: "compass", aspect: 1, now: i * 25 });
+    for (const m of r.moves) fired.push(m.id);
+  }
+  assert.equal(ev.boxState.shape, "FIST");
+  assert.equal(fired.length, 0, `Expected ZERO moves while holding FIST, got [${fired}]`);
 });
 
 console.log(`\nRan ${passed} JS replay tests — ALL OK (clips available: ${Object.keys(REPLAY_CLIPS).length})`);

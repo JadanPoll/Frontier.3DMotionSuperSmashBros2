@@ -181,19 +181,20 @@ export function drawBoxingHud(ctx, boxState) {
   ctx.fillText(shOn ? "🛡 SHIELD ACTIVE (flick ←/→ to ROLL!)" : "▼ FLAT HAND HERE = SHIELD (L) · flick ←/→ = ROLL", 360, FLOOR_Y - 9);
 
   const pills = [
+    { id: "FIST",        lbl: "👊 FIST",      col: "#94a3b8" },
     { id: "SNAKE",       lbl: "🐍 SNAKE · A", col: "#4ade80" },
     { id: "FISH",        lbl: "🐟 FISH · Z",  col: "#2dd4bf" },
     { id: "TEETH",       lbl: "🦷 TEETH · B", col: "#c084fc" },
     { id: "FLAT_SHIELD", lbl: "🛡 FLAT · L",  col: "#38bdf8" },
   ];
   pills.forEach((p, idx) => {
-    const px = 166 + idx * 116, py = 62, pw = 108, ph = 28;
+    const px = 140 + idx * 96, py = 62, pw = 90, ph = 28;
     const on = activeShape === p.id;
     ctx.fillStyle = on ? p.col : "rgba(8,13,24,0.84)";
     ctx.strokeStyle = on ? p.col : "rgba(148,163,184,0.35)";
     ctx.lineWidth = on ? 2.5 : 1.2;
     ctx.beginPath(); ctx.roundRect(px, py, pw, ph, 7); ctx.fill(); ctx.stroke();
-    ctx.font = "800 11px ui-monospace, monospace"; ctx.textAlign = "center";
+    ctx.font = "800 10px ui-monospace, monospace"; ctx.textAlign = "center";
     ctx.fillStyle = on ? "#08121e" : p.col;
     ctx.fillText(p.lbl, px + pw / 2, py + 18);
   });
@@ -216,10 +217,13 @@ export function drawBoxingHud(ctx, boxState) {
     ctx.fillStyle = "#f8fafc";
     ctx.fillText(`${label} ${val.toFixed(2)}`, x + 6, y + 12);
   };
-  const jawCol = boxState.jawGap < 0.34 ? "#2dd4bf" : boxState.jawGap >= 0.72 ? "#c084fc" : "#4ade80";
+  const jawCol = boxState.jawGap < 0.34 ? "#2dd4bf" : boxState.jawGap >= 0.74 ? "#c084fc" : "#4ade80";
   const topCol = boxState.topSpread < 0.42 ? "#4ade80" : "#f59e0b";
-  drawMeter(166, 98, 224, "JAW", boxState.jawGap, 1.2, [0.34, 0.72], jawCol);
-  drawMeter(398, 98, 224, "TOP", boxState.topSpread, 0.9, [0.42], topCol);
+  const extVal = boxState.ext ?? 1.7;
+  const extCol = extVal < 1.24 ? "#94a3b8" : "#4ade80";
+  drawMeter(140, 98, 152, "JAW", boxState.jawGap, 1.2, [0.34, 0.74], jawCol);
+  drawMeter(301, 98, 152, "TOP", boxState.topSpread, 0.9, [0.42], topCol);
+  drawMeter(462, 98, 152, "EXT", extVal, 2.2, [1.24], extCol);
   ctx.restore();
 }
 
