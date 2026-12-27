@@ -520,4 +520,20 @@ test("Ground-walk pitch rule: flatter hand walks forward (walk_r), vertical hand
   );
 });
 
+test("Mid-air fingers (clearly above blue FLOOR_Y=366) NEVER trigger walk via GTAP or CRAWL", () => {
+  const ev = new MotionEvaluator();
+  let walks = 0;
+  let now = 0;
+  // Hand floating high above the blue floor (wy = 0.25..0.28) vibrating fingers
+  for (let i = 0; i < 16; i++) {
+    now += 40;
+    const wy = 0.25 + (i % 2 === 0 ? 0.0 : 0.03);
+    const lm = buildArticulatedHand({ ...NAMED_POSES.fish, wx: 0.50, wy, rot: (125 * Math.PI) / 180 });
+    const r = ev.evaluateHands([lm], { appMode: "boxing", coordMode: "compass", tier: "full", aspect: 1, now });
+    assert.equal(ev.boxState.inGround, false, `Expected inGround=false when tips are at y=${ev.boxState.tipMaxScreenY?.toFixed(1)}px`);
+    walks += r.moves.filter((m) => m.id === "walk_r" || m.id === "walk_l" || m.id === "dash_r" || m.id === "dash_l").length;
+  }
+  assert.equal(walks, 0, `Expected 0 mid-air walks, got ${walks}`);
+});
+
 console.log(`\nRan ${passed} JS replay tests — ALL OK (clips available: ${Object.keys(REPLAY_CLIPS).length})`);

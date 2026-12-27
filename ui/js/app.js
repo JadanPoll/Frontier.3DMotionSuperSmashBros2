@@ -323,9 +323,11 @@ function processInput(now, dtMs) {
     const aspect = (video.videoWidth > 0 && video.videoHeight > 0)
       ? video.videoHeight / video.videoWidth
       : 0.75;
+    const yGain = Number($("yGainSlider")?.value || 135) / 100;
+    const yOffset = Number($("yOffSlider")?.value || 8) / 100;
     if (p1) {
       res = evaluator.evaluateHands([p1], {
-        appMode, coordMode: $("coordSel").value, pinchThresh, zoneGain: gain, aspect, tier, ms: det.ms, now,
+        appMode, coordMode: $("coordSel").value, pinchThresh, zoneGain: gain, yGain, yOffset, aspect, tier, ms: det.ms, now,
       });
       applyEvalResult(res);
     } else {
@@ -333,7 +335,7 @@ function processInput(now, dtMs) {
     }
     if (p2) {
       const res2 = evaluatorP2.evaluateHands([p2], {
-        appMode: "boxing", coordMode: "compass", pinchThresh, zoneGain: gain, aspect, tier, ms: det.ms, now,
+        appMode: "boxing", coordMode: "compass", pinchThresh, zoneGain: gain, yGain, yOffset, aspect, tier, ms: det.ms, now,
       });
       applyEvalResultP2(res2);
       if (!res) res = res2;

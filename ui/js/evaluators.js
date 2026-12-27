@@ -9,7 +9,7 @@ import {
   EdgeLatch, VoteGate, SealChain,
   analyzeHand3D, evaluateFingerCoords, classifyFingerpose,
 } from "./bus.js";
-import { HAND_TIPS, STAGE_ZONES, JUTSU_RECIPES, MOVES, buildBodyTemplates } from "./constants.js";
+import { HAND_TIPS, STAGE_ZONES, JUTSU_RECIPES, MOVES, FLOOR_Y, buildBodyTemplates } from "./constants.js";
 
 export function isLmVis(lm, minVis = 0.55) {
   if (!lm) return false;
@@ -318,7 +318,7 @@ export class MotionEvaluator {
     }
   }
 
-  _evalBoxing(lm, lmIso, h3, ms, now, tier, out) {
+  _evalBoxing(lm, lmIso, h3, ms, now, tier, out, zoneGain = 1.8, yGain = 1.35, yOffset = 0.08) {
     const wRaw = lm[0];
     const w = lmIso[0];
     const sc = Math.max(0.05, Math.hypot(lmIso[9].x - w.x, lmIso[9].y - w.y, (lmIso[9].z || 0) - (w.z || 0)));
@@ -424,29 +424,12 @@ export class MotionEvaluator {
     this.boxState.dir = this.compassState.dir;
     this.boxState.shape = activeShape;
 
-    // Full tier: Finger Crawl (alternating index/middle stride when fingers point down/forward) -> Walk!
-    if (tier === "full" && !isStar && (this.compassState.dir === "DOWN" || (h3?.facing ?? 0) >= 0.55) && ext >= 1.15 && ext <= 1.75) {
-      const stride = (lmIso[8].y - lmIso[12].y) / sc;
-      this.boxState.stride = stride;
-      const sign = Math.abs(stride) > 0.14 ? (stride > 0 ? 1 : -1) : 0;
-      if (sign !== 0 && this.boxState.prevStrideSign !== 0 && sign !== this.boxState.prevStrideSign) {
-        const stW = this.boxLatches.walk.update(true, false, now);
-        this.boxLatches.walk.update(false, true, now + 1);
-        if (stW === "fire") {
-          const mv = this.compassState.dx < -0.18 ? "walk_l" : "walk_r";
-          this.boxState.lastMove = MOVES[mv].name;
-          out.moves.push({ id: mv, src: `box:CRAWL_${mv === "walk_r" ? "R" : "L"}`, latencyMs: Math.round(ms + 18) });
-        }
-      }
-      if (sign !== 0) this.boxState.prevStrideSign = sign;
-    }
-
-    // Full tier: Ground / Near-Ground Piano-Tap Movement!
-    // Works both when fingers enter the ground OR while continuously vibrating/tapping
-    // fingertips like playing the piano right on/barely above the ground line.
+    // Compute ground contact directly against the RENDERED blue stage floor (FLOOR_Y = 366)!
+    // What you see visually touching the blue bar is literally what triggers walking/dashing.
     const tipYs = [lm[8].y, lm[12].y, lm[16].y, lm[20].y];
-    const tipMaxY = Math.max(...tipYs);
-    const inGround = tipMaxY >= 0.64;
+    const tipScreenYs = [8, 12, 16, 20].map((i) => this.mapZonePoint(lm[i], lm[0], zoneGain, yGain, yOffset)[1]);
+    const tipMaxScreenY = Math.max(...tipScreenYs);
+    const inGround = tipMaxScreenY >= (FLOOR_Y - 10);
     const wasInGround = !!this.boxState.inGround;
     let tipVib = 0;
     if (this.boxState.prevTipYs) {
@@ -455,15 +438,35 @@ export class MotionEvaluator {
     }
     this.boxState.prevTipYs = tipYs;
     this.boxState.inGround = inGround;
+    this.boxState.tipMaxScreenY = tipMaxScreenY;
     this.boxState.tipVib = tipVib;
 
-    const enteredGround = inGround && !wasInGround;
-    const pianoTap = inGround && tipVib > 0.008 && (now - (this.boxState.lastGroundTapAt ?? -Infinity)) >= 120;
     // Intuitive ground-walk direction from hand pitch angle:
     //   flatter / slanted near ground (< 62°) -> walk/dash FORWARD (right)
     //   steeper / vertical into ground (>= 62°) -> walk/dash BACKWARD (left)
     const pitchDeg = Math.atan2(Math.abs(this.compassState.dy), Math.abs(this.compassState.dx)) * (180 / Math.PI);
     this.boxState.pitchDeg = pitchDeg;
+
+    // Full tier: Finger Crawl (alternating index/middle stride) ONLY when touching the blue floor!
+    if (tier === "full" && inGround && !isStar && ext >= 1.15 && ext <= 1.75) {
+      const stride = (lmIso[8].y - lmIso[12].y) / sc;
+      this.boxState.stride = stride;
+      const sign = Math.abs(stride) > 0.14 ? (stride > 0 ? 1 : -1) : 0;
+      if (sign !== 0 && this.boxState.prevStrideSign !== 0 && sign !== this.boxState.prevStrideSign) {
+        const stW = this.boxLatches.walk.update(true, false, now);
+        this.boxLatches.walk.update(false, true, now + 1);
+        if (stW === "fire") {
+          const isBackward = pitchDeg >= 62;
+          const mv = isBackward ? "walk_l" : "walk_r";
+          this.boxState.lastMove = MOVES[mv].name;
+          out.moves.push({ id: mv, src: `box:CRAWL_${mv === "walk_r" ? "R" : "L"}`, latencyMs: Math.round(ms + 18) });
+        }
+      }
+      if (sign !== 0) this.boxState.prevStrideSign = sign;
+    }
+
+    const enteredGround = inGround && !wasInGround;
+    const pianoTap = inGround && tipVib > 0.008 && (now - (this.boxState.lastGroundTapAt ?? -Infinity)) >= 120;
     if (tier === "full" && (enteredGround || pianoTap)) {
       this.boxState.lastGroundTapAt = now;
       const isOpenTap = topSpread >= 0.45 && ext >= 1.65;
@@ -645,7 +648,7 @@ export class MotionEvaluator {
     }
   }
 
-  evaluateHands(hands, { appMode, coordMode, pinchThresh, zoneGain, aspect = 1.0, tier = "standard", ms = 0, now = 0 }) {
+  evaluateHands(hands, { appMode, coordMode, pinchThresh, zoneGain = 1.8, yGain = 1.35, yOffset = 0.08, aspect = 1.0, tier = "standard", ms = 0, now = 0 }) {
     const out = { moves: [], heldBlocks: [], holdShield: false, sealChanged: false, facing: null, degenerate: false };
     if (!hands || !hands[0]) {
       this.resetHandPresence();
@@ -679,7 +682,7 @@ export class MotionEvaluator {
 
     if (appMode === "boxing") {
       this.updateRestCenter(lm[0]);
-      this._evalBoxing(lm, lmIso, h3, ms, now, tier, out);
+      this._evalBoxing(lm, lmIso, h3, ms, now, tier, out, zoneGain, yGain, yOffset);
       return out;
     }
 
