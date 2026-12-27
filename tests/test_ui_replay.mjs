@@ -447,40 +447,53 @@ test("Two independent evaluators drive P1 and P2 simultaneously with zero cross-
   assert.ok(p2Moves.length >= 1, `Expected P2 TEETH to fire a B special, got [${p2Moves}]`);
 });
 
-test("assignPlayerHands auto-detects 1P (left), P2 solo (right), and 2P (both) via mirrored X with hysteresis", () => {
-  const hLeft = [{ x: 0.72, y: 0.5 }];  // mirrored X = 0.28 (left side of selfie)
-  const hRight = [{ x: 0.28, y: 0.5 }]; // mirrored X = 0.72 (right side of selfie)
-  const hMidL = [{ x: 0.53, y: 0.5 }];  // mirrored X = 0.47 (near center)
-  const hMidR = [{ x: 0.47, y: 0.5 }];  // mirrored X = 0.53 (near center)
+test("assignPlayerHands debounces 2P, drops duplicate boxes, and prevents left-hand midline drift to P2", () => {
+  const hLeft = [{ x: 0.72, y: 0.5 }];    // mirrored X = 0.28 (left side of selfie)
+  const hDrift = [{ x: 0.36, y: 0.5 }];   // mirrored X = 0.64 (left hand drifting slightly right of center)
+  const hRight = [{ x: 0.22, y: 0.5 }];   // mirrored X = 0.78 (clearly right side of selfie)
+  const hDup = [{ x: 0.70, y: 0.52 }];    // duplicate box ~0.03 away from hLeft
+  const hMidP2 = [{ x: 0.44, y: 0.5 }];   // mirrored X = 0.56 (stays P2 once in P2)
+  const hMid1P = [{ x: 0.52, y: 0.5 }];   // mirrored X = 0.48 (exits P2 back to 1P)
 
   // Empty
-  assert.deepEqual(assignPlayerHands([], "1P"), { p1: null, p2: null, autoTwoP: false, modeLabel: "1P" });
+  const empty = assignPlayerHands([], "1P");
+  assert.equal(empty.p1, null);
+  assert.equal(empty.p2, null);
+  assert.equal(empty.modeLabel, "1P");
 
-  // Both hands -> sorted by mirrored X: left = P1, right = P2
-  const both = assignPlayerHands([hRight, hLeft], "1P");
+  // Duplicate 2nd box on same hand is dropped -> stays 1P
+  const dup = assignPlayerHands([hLeft, hDup], "1P", { twoPStreak: 10 });
+  assert.equal(dup.dupDropped, true);
+  assert.equal(dup.p1, hLeft);
+  assert.equal(dup.p2, null);
+  assert.equal(dup.modeLabel, "1P");
+
+  // Distinct 2nd hand < 4 consecutive frames stays 1P (kills 1-frame phantom ghosts)
+  const ghost = assignPlayerHands([hRight, hLeft], "1P", { twoPStreak: 2 });
+  assert.equal(ghost.p1, hLeft);
+  assert.equal(ghost.p2, null);
+  assert.equal(ghost.modeLabel, "1P");
+
+  // Distinct 2nd hand >= 4 consecutive frames enters 2P (left = P1, right = P2)
+  const both = assignPlayerHands([hRight, hLeft], "1P", { twoPStreak: 4 });
   assert.equal(both.p1, hLeft);
   assert.equal(both.p2, hRight);
   assert.equal(both.autoTwoP, true);
   assert.equal(both.modeLabel, "2P");
 
-  // Single hand on RIGHT half of mirrored screen -> P2 solo
+  // Left hand drifting slightly past center (mx=0.64 <= 0.72) stays 1P!
+  assert.equal(assignPlayerHands([hDrift], "1P").modeLabel, "1P");
+
+  // Single hand clearly on RIGHT side (mx=0.78 > 0.72) enters P2 solo
   const soloRight = assignPlayerHands([hRight], "1P");
   assert.equal(soloRight.p1, null);
   assert.equal(soloRight.p2, hRight);
-  assert.equal(soloRight.autoTwoP, true);
   assert.equal(soloRight.modeLabel, "P2");
 
-  // Single hand on LEFT half of mirrored screen -> 1P
-  const soloLeft = assignPlayerHands([hLeft], "P2");
-  assert.equal(soloLeft.p1, hLeft);
-  assert.equal(soloLeft.p2, null);
-  assert.equal(soloLeft.autoTwoP, false);
-  assert.equal(soloLeft.modeLabel, "1P");
-
-  // Hysteresis near midline prevents flicker
-  assert.equal(assignPlayerHands([hMidL], "P2").modeLabel, "P2"); // stays P2 at mx=0.47 (>= 0.44)
-  assert.equal(assignPlayerHands([hMidR], "1P").modeLabel, "1P"); // stays 1P at mx=0.53 (<= 0.56)
-  assert.equal(assignPlayerHands([hMidR], "2P").modeLabel, "P2"); // clean split at 0.50 from 2P
+  // Hysteresis in solo P2: stays P2 at mx=0.56 (>= 0.52), returns to 1P at mx=0.48
+  assert.equal(assignPlayerHands([hMidP2], "P2").modeLabel, "P2");
+  assert.equal(assignPlayerHands([hMid1P], "P2").modeLabel, "1P");
+  assert.equal(assignPlayerHands([hLeft], "P2").modeLabel, "1P");
 });
 
 test("app.js decrements state.p.hit and uses screen-space P2 velocity (no stuck hurt / inverted walk)", () => {

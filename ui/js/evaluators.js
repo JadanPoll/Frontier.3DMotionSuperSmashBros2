@@ -32,28 +32,54 @@ export function handDirVec(lm) {
  * using mirrored selfie screen X (`mx = 1 - wrist.x`), which always matches the
  * mirrored PiP video preview and avoids MediaPipe's flaky Left/Right label flips.
  *
- * - 2+ hands: sorted by mirrored X so leftmost = P1, rightmost = P2.
- * - 1 hand on RIGHT half (mx >= 0.50, hysteresis >= 0.44 if already P2): P2 solo.
- * - 1 hand on LEFT half  (mx <  0.50, hysteresis <= 0.56 if already 1P): 1P mode.
+ * Safeguards against phantom P2 glitches:
+ * - Duplicate-hand filter: if 2 detections sit within 0.14 norm-units of each
+ *   other, the extra box is treated as a duplicate on the same hand and dropped.
+ * - 2P entry debounce: requires >= 4 consecutive frames of 2 distinct hands
+ *   before entering "2P" mode (kills 1-frame MediaPipe ghosts).
+ * - Solo-P2 threshold: a single hand only enters "P2" when clearly on the right
+ *   side (`mx > 0.72`), and stays "P2" while `mx >= 0.52` — so normal left-hand
+ *   drift past center never accidentally flips into Player 2.
  */
-export function assignPlayerHands(hands, prevMode = "1P") {
-  if (!hands || hands.length === 0) {
-    return { p1: null, p2: null, autoTwoP: false, modeLabel: "1P" };
+export function assignPlayerHands(hands, prevMode = "1P", { twoPStreak = 0, minTwoPFrames = 4, dupDist = 0.14 } = {}) {
+  const rawHands = hands ? hands.length : 0;
+  if (rawHands === 0) {
+    return { p1: null, p2: null, autoTwoP: false, modeLabel: "1P", rawHands: 0, dupDropped: false, mx: null };
   }
+
+  let effectiveHands = hands;
+  let dupDropped = false;
   if (hands.length >= 2) {
-    const sorted = [...hands].sort((a, b) => (1 - a[0].x) - (1 - b[0].x));
-    return { p1: sorted[0], p2: sorted[1], autoTwoP: true, modeLabel: "2P" };
+    const d = Math.hypot(hands[0][0].x - hands[1][0].x, hands[0][0].y - hands[1][0].y);
+    if (d < dupDist) {
+      effectiveHands = [hands[0]];
+      dupDropped = true;
+    }
   }
-  const h = hands[0];
+
+  if (effectiveHands.length >= 2) {
+    const sorted = [...effectiveHands].sort((a, b) => (1 - a[0].x) - (1 - b[0].x));
+    const mx = 1 - sorted[0][0].x;
+    if (prevMode === "2P" || twoPStreak >= minTwoPFrames) {
+      return { p1: sorted[0], p2: sorted[1], autoTwoP: true, modeLabel: "2P", rawHands, dupDropped, mx };
+    }
+    // Still debouncing 2P: treat leftmost hand as P1 (or rightmost as P2 if already solo P2).
+    if (prevMode === "P2") {
+      return { p1: null, p2: sorted[1], autoTwoP: true, modeLabel: "P2", rawHands, dupDropped, mx: 1 - sorted[1][0].x };
+    }
+    return { p1: sorted[0], p2: null, autoTwoP: false, modeLabel: "1P", rawHands, dupDropped, mx };
+  }
+
+  const h = effectiveHands[0];
   const mx = 1 - h[0].x;
   let isRightSide;
-  if (prevMode === "P2") isRightSide = mx >= 0.44;
-  else if (prevMode === "1P") isRightSide = mx > 0.56;
-  else isRightSide = mx >= 0.50;
+  if (prevMode === "P2") isRightSide = mx >= 0.52;
+  else if (prevMode === "2P") isRightSide = mx >= 0.56;
+  else isRightSide = mx > 0.72;
   if (isRightSide) {
-    return { p1: null, p2: h, autoTwoP: true, modeLabel: "P2" };
+    return { p1: null, p2: h, autoTwoP: true, modeLabel: "P2", rawHands, dupDropped, mx };
   }
-  return { p1: h, p2: null, autoTwoP: false, modeLabel: "1P" };
+  return { p1: h, p2: null, autoTwoP: false, modeLabel: "1P", rawHands, dupDropped, mx };
 }
 
 export class MotionEvaluator {

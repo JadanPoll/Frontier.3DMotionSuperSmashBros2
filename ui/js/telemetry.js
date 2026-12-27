@@ -35,7 +35,7 @@ const pushWin = (st, v) => {
 };
 
 function curVersion() {
-  return (typeof window !== "undefined" && window.SMASH_VERSION) || "5.5.4";
+  return (typeof window !== "undefined" && window.SMASH_VERSION) || "5.5.5";
 }
 
 function emptyBoxing() {
@@ -47,6 +47,10 @@ function emptyBoxing() {
     jitter: { n: 0, jaw: 0, top: 0, ext: 0 }, // steady-hold |Δ| EMA
     realFrames: [],   // bounded raw scalar frames (max 1200) for offline modeling
   };
+}
+
+function emptyHandModes() {
+  return { "1P": 0, P2: 0, "2P": 0, multi: 0, dupDrop: 0, switches: 0 };
 }
 
 function emptyStore(prevSummary = null) {
@@ -70,6 +74,7 @@ function emptyStore(prevSummary = null) {
     mpMs: mkWin(),
     trackMs: mkWin(),
     facing: mkWin(),
+    handModes: emptyHandModes(),
     boxing: emptyBoxing(),
     events: [],
     logs: [],
@@ -331,6 +336,22 @@ class TelemetryStore {
     }, null, 2);
   }
 
+  recordHandMode(modeLabel, rawHands = 0, dupDropped = false, mx = null) {
+    if (!this.data.handModes) this.data.handModes = emptyHandModes();
+    const hm = this.data.handModes;
+    const mode = modeLabel === "2P" ? "2P" : modeLabel === "P2" ? "P2" : "1P";
+    hm[mode] = (hm[mode] || 0) + 1;
+    if (rawHands >= 2) hm.multi = (hm.multi || 0) + 1;
+    if (dupDropped) hm.dupDrop = (hm.dupDrop || 0) + 1;
+    if (this._lastHandMode && this._lastHandMode !== mode) {
+      hm.switches = (hm.switches || 0) + 1;
+      const mxStr = Number.isFinite(mx) ? mx.toFixed(2) : "-";
+      this.event("hands", "ROLE", `${this._lastHandMode}->${mode} n=${rawHands} mx=${mxStr}${dupDropped ? " dup" : ""}`);
+    }
+    this._lastHandMode = mode;
+    this._scheduleSave();
+  }
+
   totalFires() {
     return Object.values(this.data.triggers).reduce((a, b) => a + b, 0);
   }
@@ -340,6 +361,7 @@ class TelemetryStore {
     this._lastBoxShape = null;
     this._lastBoxChangeAt = null;
     this._prevBoxVals = null;
+    this._lastHandMode = null;
     this._flush();
   }
 
@@ -380,6 +402,10 @@ class TelemetryStore {
       `MODE(fr/f/dg/hb): ${Object.entries(d.byMode).map(([k, v]) => `${shortTag(k)}:${v.frames}/${v.fires}/${v.degen}/${v.heldBlocked}`).join(" ") || "-"}`,
       `SRC: ${fmtMap(d.bySource)}`
     );
+    const hm = d.handModes;
+    if (hm && ((hm["1P"] || 0) + (hm.P2 || 0) + (hm["2P"] || 0)) > 0) {
+      lines.push(`HANDS: 1P=${hm["1P"] || 0} P2=${hm.P2 || 0} 2P=${hm["2P"] || 0} n>=2=${hm.multi || 0} dup=${hm.dupDrop || 0} sw=${hm.switches || 0}`);
+    }
     const bx = d.boxing;
     if (bx && Object.keys(bx.shapes || {}).length) {
       const dist = Object.entries(bx.shapes).map(([k, s]) =>

@@ -43,6 +43,8 @@ let liveP1Hand = null;
 let liveP2Hand = null;
 let autoTwoP = false;
 let playerModeLabel = "1P";
+let twoPStreak = 0;
+let missStreak = 0;
 let liveBodyLm = null;
 let lastSeenAt = 0;
 let isVirtualFrame = false;
@@ -310,11 +312,17 @@ function processInput(now, dtMs) {
   const ok = !!det.hands[0];
   let res = null;
   if (ok) {
+    missStreak = 0;
+    const isDistinctPair = det.hands.length >= 2 &&
+      Math.hypot(det.hands[0][0].x - det.hands[1][0].x, det.hands[0][0].y - det.hands[1][0].y) >= 0.14;
+    twoPStreak = isDistinctPair ? twoPStreak + 1 : 0;
+
     const forceTwoP = !!$("twoPlayerToggle")?.checked;
-    const assigned = assignPlayerHands(det.hands, playerModeLabel);
+    const assigned = assignPlayerHands(det.hands, playerModeLabel, { twoPStreak });
     const { p1, p2 } = assigned;
     autoTwoP = forceTwoP || assigned.autoTwoP;
     playerModeLabel = assigned.modeLabel;
+    telemetry.recordHandMode(assigned.modeLabel, assigned.rawHands, assigned.dupDropped, assigned.mx);
     liveP1Hand = p1;
     liveP2Hand = p2;
     liveHandsLm = [p1, p2].filter(Boolean);
@@ -350,11 +358,15 @@ function processInput(now, dtMs) {
     if (appMode === "jutsu") updateSealHud();
     if (appMode === "boxing" && res) telemetry.recordBoxingSample((p1 ? evaluator : evaluatorP2).boxState, res.facing, now);
   } else {
+    twoPStreak = 0;
+    missStreak++;
     liveHandsLm = [];
     liveP1Hand = null;
     liveP2Hand = null;
-    autoTwoP = !!$("twoPlayerToggle")?.checked;
-    playerModeLabel = "1P";
+    if (missStreak >= 6) {
+      autoTwoP = !!$("twoPlayerToggle")?.checked;
+      playerModeLabel = "1P";
+    }
     evaluator.resetHandPresence();
     evaluatorP2.resetHandPresence();
   }
