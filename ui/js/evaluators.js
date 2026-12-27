@@ -126,14 +126,14 @@ export class MotionEvaluator {
     this.restCenter.y = Math.max(0.26, Math.min(0.74, this.restCenter.y + this.restCenter.alpha * (palm.y - this.restCenter.y)));
   }
 
-  mapZonePoint(lm, anchor = null, gain = 1.8) {
+  mapZonePoint(lm, anchor = null, gain = 1.8, yGain = 1.35, yOffset = 0.08) {
     const a = anchor || lm;
     const ax = 0.5 + (a.x - this.restCenter.x) * gain;
-    const ay = 0.5 + (a.y - this.restCenter.y) * gain;
+    const ay = 0.5 + (a.y - this.restCenter.y) * gain * yGain + yOffset;
     const bx = 120 + (1 - ax) * 470;
     const by = 74 + ay * 316;
     const dx = -(lm.x - a.x) * 470;
-    const dy = (lm.y - a.y) * 316;
+    const dy = (lm.y - a.y) * 316 * yGain;
     return [
       Math.max(40, Math.min(720, bx + dx)),
       Math.max(40, Math.min(410, by + dy)),

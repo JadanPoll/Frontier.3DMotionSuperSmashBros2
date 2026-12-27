@@ -200,6 +200,16 @@
     <label>Zone Travel Gain <span id="gainVal" class="mono">1.8×</span>
       <input id="gainSlider" type="range" min="10" max="30" value="18" />
     </label>
+    <label>Y Reach Multiplier <span id="yGainVal" class="mono">1.35×</span>
+      <input id="yGainSlider" type="range" min="100" max="240" value="135" />
+    </label>
+    <label>Hand Vertical Shift (lower = easier ground!) <span id="yOffVal" class="mono">+0.08</span>
+      <input id="yOffSlider" type="range" min="-20" max="30" value="8" />
+    </label>
+    <label style="flex-direction:row; justify-content:space-between; align-items:center;">
+      <span>👥 2-Player Mode (2nd hand = CPU!)</span>
+      <input id="twoPlayerToggle" type="checkbox" />
+    </label>
     <label>Bot Reaction Speed
       <select id="botSel">
         <option value="220" selected>Human (220ms)</option>

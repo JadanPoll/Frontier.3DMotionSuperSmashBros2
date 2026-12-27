@@ -233,8 +233,23 @@ export function drawBoxingHud(ctx, boxState, tier = "standard") {
   ctx.restore();
 }
 
+export function drawSecondPlayerHand(ctx, handLm, evaluatorP2, { gain = 1.8, yGain = 1.35, yOffset = 0.08, wireframe = false } = {}) {
+  if (!handLm) return;
+  const pt = (i) => {
+    const [mx, my] = evaluatorP2.mapZonePoint(handLm[i], handLm[0], gain, yGain, yOffset);
+    // Offset right side of stage for Player 2
+    return [Math.min(1020, mx + 360), my];
+  };
+  drawArticulatedHand(ctx, handLm, pt, {
+    baseColor: "#ef4444",
+    isSecondary: true,
+    wireframe,
+    label: "P2",
+  });
+}
+
 export function drawPlayerVisual(ctx, x, y, col, shield, {
-  appMode, coordMode, gain, liveBodyLm, liveHandsLm, evaluator, wireframe = false, isVirtual = false,
+  appMode, coordMode, gain, yGain = 1.35, yOffset = 0.08, liveBodyLm, liveHandsLm, evaluator, wireframe = false, isVirtual = false,
 }) {
   ctx.save();
   if (shield > 0) {
@@ -268,7 +283,7 @@ export function drawPlayerVisual(ctx, x, y, col, shield, {
 
   const blowUp = appMode === "fingers" || appMode === "jutsu";
   const pt = (appMode === "zones" || appMode === "boxing")
-    ? (i) => evaluator.mapZonePoint(liveHandLm[i], liveHandLm[0], gain)
+    ? (i) => evaluator.mapZonePoint(liveHandLm[i], liveHandLm[0], gain, yGain, yOffset)
     : (i) => {
         const p9 = liveHandLm[9];
         const sc = blowUp ? 520 : 360;

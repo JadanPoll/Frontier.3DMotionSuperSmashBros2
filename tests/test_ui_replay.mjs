@@ -420,4 +420,30 @@ test("Piano-tap finger vibration on ground emits continuous WALK steps without e
   assert.ok(steps >= 3, `Expected >= 3 continuous piano-tap movement steps, got ${steps}`);
 });
 
+test("Y gain and offset shift hand downward for easier ground contact", () => {
+  const ev = new MotionEvaluator();
+  const lm = buildArticulatedHand({ ...NAMED_POSES.snake, wx: 0.50, wy: 0.55 });
+  const base = ev.mapZonePoint(lm[8], lm[0], 1.8, 1.0, 0.0);
+  const shifted = ev.mapZonePoint(lm[8], lm[0], 1.8, 1.35, 0.08);
+  assert.ok(shifted[1] > base[1] + 20, `Expected downward shift > 20px, got base=${base[1].toFixed(1)} shifted=${shifted[1].toFixed(1)}`);
+});
+
+test("Two independent evaluators drive P1 and P2 simultaneously with zero cross-talk", () => {
+  const p1 = new MotionEvaluator();
+  const p2 = new MotionEvaluator();
+  const lmP1 = buildArticulatedHand({ ...NAMED_POSES.fist, wx: 0.30, wy: 0.50 });
+  const lmP2 = buildArticulatedHand({ ...NAMED_POSES.teeth, wx: 0.70, wy: 0.50 });
+  const p1Moves = [], p2Moves = [];
+  for (let i = 0; i < 6; i++) {
+    const r1 = p1.evaluateHands([lmP1], { appMode: "boxing", coordMode: "compass", tier: "standard", aspect: 1, now: i * 20 });
+    const r2 = p2.evaluateHands([lmP2], { appMode: "boxing", coordMode: "compass", tier: "standard", aspect: 1, now: i * 20 });
+    p1Moves.push(...r1.moves.map((m) => m.id));
+    p2Moves.push(...r2.moves.map((m) => m.id));
+  }
+  assert.equal(p1.boxState.shape, "FIST");
+  assert.equal(p2.boxState.shape, "TEETH");
+  assert.equal(p1Moves.length, 0, `Expected P1 holding FIST to fire 0 moves, got [${p1Moves}]`);
+  assert.ok(p2Moves.length >= 1, `Expected P2 TEETH to fire a B special, got [${p2Moves}]`);
+});
+
 console.log(`\nRan ${passed} JS replay tests — ALL OK (clips available: ${Object.keys(REPLAY_CLIPS).length})`);
