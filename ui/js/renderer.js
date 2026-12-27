@@ -174,7 +174,7 @@ export function drawBoxingHud(ctx, boxState, tier = "standard") {
   ctx.font = "700 10px ui-monospace, monospace"; ctx.textAlign = "center";
   ctx.fillStyle = "rgba(148,163,184,0.72)";
   const hint = tier === "full"
-    ? "👊 FIST flick ←/→ = ROLL  ·  ★ STARFISH = JUMP  ·  INDEX/MID CRAWL = WALK"
+    ? "👊 FIST flick ←/→ = ROLL  ·  ★ STARFISH = JUMP  ·  GROUND: FLAT → / VERT ←"
     : tier === "standard"
     ? "👊 FIST = REST · flick ←/→ = ROLL  ·  🐍 SNAKE = A  ·  🐟 FISH = GRAB  ·  🦷 TEETH = B"
     : "COMPACT TIER (max stability):  👊 FIST · 🐍 SNAKE · 🐟 FISH · 🦷 TEETH";

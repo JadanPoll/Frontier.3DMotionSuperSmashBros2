@@ -494,4 +494,31 @@ test("app.js decrements state.p.hit and uses screen-space P2 velocity (no stuck 
   assert.ok(!src.includes("state.c.vx = -m.rollDir"), "P2 roll must not invert screen-space direction");
 });
 
+test("Ground-walk pitch rule: flatter hand walks forward (walk_r), vertical hand walks backward (walk_l)", () => {
+  const ev = new MotionEvaluator();
+  let now = 0;
+  const tapAtRot = (rotDeg, wy = 0.72) => {
+    // Lift out of ground first
+    now += 150;
+    const up = buildArticulatedHand({ ...NAMED_POSES.fish, wx: 0.50, wy: 0.35, rot: (rotDeg * Math.PI) / 180 });
+    ev.evaluateHands([up], { appMode: "boxing", coordMode: "compass", tier: "full", aspect: 1, now });
+    // Tap down into ground
+    now += 40;
+    const dn = buildArticulatedHand({ ...NAMED_POSES.fish, wx: 0.50, wy, rot: (rotDeg * Math.PI) / 180 });
+    return ev.evaluateHands([dn], { appMode: "boxing", coordMode: "compass", tier: "full", aspect: 1, now });
+  };
+  // Flatter slanted hand (e.g. rot = 125°, pointing right-and-down shallowly) -> walk_r
+  const flatRes = tapAtRot(125, 0.72);
+  assert.ok(
+    flatRes.moves.some((m) => m.id === "walk_r"),
+    `Expected walk_r on flatter ground pitch (pitchDeg=${ev.boxState.pitchDeg?.toFixed(1)}°), got [${flatRes.moves.map((m) => m.id)}]`
+  );
+  // Vertical hand (rot = 180°, straight down into ground) -> walk_l
+  const vertRes = tapAtRot(180, 0.70);
+  assert.ok(
+    vertRes.moves.some((m) => m.id === "walk_l"),
+    `Expected walk_l on vertical ground pitch (pitchDeg=${ev.boxState.pitchDeg?.toFixed(1)}°), got [${vertRes.moves.map((m) => m.id)}]`
+  );
+});
+
 console.log(`\nRan ${passed} JS replay tests — ALL OK (clips available: ${Object.keys(REPLAY_CLIPS).length})`);

@@ -459,13 +459,18 @@ export class MotionEvaluator {
 
     const enteredGround = inGround && !wasInGround;
     const pianoTap = inGround && tipVib > 0.008 && (now - (this.boxState.lastGroundTapAt ?? -Infinity)) >= 120;
+    // Intuitive ground-walk direction from hand pitch angle:
+    //   flatter / slanted near ground (< 62°) -> walk/dash FORWARD (right)
+    //   steeper / vertical into ground (>= 62°) -> walk/dash BACKWARD (left)
+    const pitchDeg = Math.atan2(Math.abs(this.compassState.dy), Math.abs(this.compassState.dx)) * (180 / Math.PI);
+    this.boxState.pitchDeg = pitchDeg;
     if (tier === "full" && (enteredGround || pianoTap)) {
       this.boxState.lastGroundTapAt = now;
       const isOpenTap = topSpread >= 0.45 && ext >= 1.65;
-      const facingRight = (this.compassState.dx >= -0.10);
+      const isBackward = pitchDeg >= 62;
       const mv = isOpenTap
-        ? (facingRight ? "dash_r" : "dash_l")
-        : (facingRight ? "walk_r" : "walk_l");
+        ? (isBackward ? "dash_l" : "dash_r")
+        : (isBackward ? "walk_l" : "walk_r");
       this.boxState.lastMove = MOVES[mv].name;
       out.moves.push({ id: mv, src: `box:GTAP_${mv.toUpperCase()}`, latencyMs: Math.round(ms + 18) });
       return;
