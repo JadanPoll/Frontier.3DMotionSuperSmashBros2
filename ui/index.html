@@ -225,6 +225,7 @@
       LM_IDS, BONES, normalizeLandmarks, computeSimilarity, normalizeEnvelope, cosineSim,
       VoiceCueEngine, SpeculativeCoordinator, startWebcamMediaPipe,
     } from "./js/engine.js";
+    import { emitBusEvent } from "./js/bus.js";
 
     const $ = (id) => document.getElementById(id);
     const BTN_GLYPH = { Up:"↑", Down:"↓", Left:"←", Right:"→" };
@@ -556,6 +557,7 @@
           ({ landmarks }) => {
             latestLiveCanonical = normalizeLandmarks(landmarks, true, 0.45);
             renderInspector(latestLiveCanonical);
+            emitBusEvent({ type: "skeleton", landmarks });
           },
           { useOneEuro: $("oneEuroToggle").checked }
         );

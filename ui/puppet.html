@@ -20,120 +20,161 @@
     }
     * { box-sizing: border-box; }
     body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, sans-serif; background: var(--bg); color: var(--fg); }
-    .app { max-width: 920px; margin: 0 auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
-    .bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
-    .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .app { max-width: 940px; margin: 0 auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+    .bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+    .row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 32px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--fg); font-size: 12px; font-weight: 600; cursor: pointer; text-decoration: none; }
     .btn.icon { width: 32px; padding: 0; font-size: 14px; }
     .btn.live { background: var(--ok); color: #052e16; border-color: var(--ok); }
-    .btn.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+    .btn.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
     .hidden { display: none !important; }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
     .muted { color: var(--muted); font-size: 12px; }
     .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
     canvas { display: block; width: 100%; height: auto; border-radius: 10px; background: #070a12; border: 1px solid var(--line); touch-action: none; cursor: crosshair; }
 
-    /* Dot calibration chips */
-    .chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font-size: 12px; font-weight: 600; cursor: pointer; }
+    .chip { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 9px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font-size: 11px; font-weight: 600; cursor: pointer; }
     .chip.pick { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-    .swatch { width: 11px; height: 11px; border-radius: 50%; }
+    .swatch { width: 9px; height: 9px; border-radius: 50%; }
 
-    /* Output button indicators */
-    .out-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-    .key { display: inline-flex; align-items: center; justify-content: center; min-width: 34px; height: 30px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--line); background: var(--bg); color: var(--muted); font-family: ui-monospace, monospace; font-size: 12px; font-weight: 700; transition: transform 0.06s, background 0.06s; }
-    .key.active { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); transform: scale(1.1); }
-    .key.smash { background: var(--warn); color: #1c1917; border-color: var(--warn); transform: scale(1.14); }
+    /* Cause -> Effect Latch Pills */
+    .key-pill { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; min-width: 54px; padding: 4px 7px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--muted); font-family: ui-monospace, monospace; font-size: 12px; font-weight: 700; transition: all 0.06s; }
+    .key-pill small { font-size: 9px; font-weight: 600; letter-spacing: 0.03em; opacity: 0.8; }
+    .key-pill.fired { background: var(--ok); color: #052e16; border-color: var(--ok); transform: scale(1.08); }
+    .key-pill.held { background: #1e293b; color: var(--warn); border-color: var(--warn); }
+    .key-pill.hold-on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+    .key-pill.smash { background: var(--warn); color: #1c1917; border-color: var(--warn); transform: scale(1.1); }
 
-    /* Drawer */
-    .drawer { position: fixed; top: 0; right: 0; width: 280px; max-width: 92vw; height: 100vh; background: var(--card); border-left: 1px solid var(--line); padding: 16px; overflow-y: auto; z-index: 40; display: flex; flex-direction: column; gap: 14px; box-shadow: -8px 0 28px rgba(0,0,0,0.45); }
+    .strip { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 10px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); font-family: ui-monospace, monospace; font-size: 11px; min-height: 28px; }
+    .drawer { position: fixed; top: 0; right: 0; width: 310px; max-width: 94vw; height: 100vh; background: var(--card); border-left: 1px solid var(--line); padding: 16px; overflow-y: auto; z-index: 40; display: flex; flex-direction: column; gap: 12px; box-shadow: -8px 0 28px rgba(0,0,0,0.45); }
     .drawer label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+    table { width: 100%; border-collapse: collapse; font-size: 11px; font-family: ui-monospace, monospace; }
+    th, td { padding: 4px 3px; border-bottom: 1px solid var(--line); text-align: left; }
+    th { color: var(--muted); }
   </style>
 </head>
 <body>
   <div class="app">
     <header class="bar">
       <div class="row">
-        <a href="index.html" class="btn icon" title="Back to Studio">←</a>
+        <a href="index.html" class="btn icon" title="Studio">←</a>
         <strong style="font-size:15px;">Puppet</strong>
         <span data-version-badge class="mono muted" style="font-size:10px;"></span>
         <span class="mono muted"><span id="modeBadge">sim</span> · <strong id="trackMs" style="color:var(--ok)">0.00ms</strong></span>
       </div>
       <div class="row">
-        <button id="autoBtn" class="btn" title="Auto-calibrate with MediaPipe Hands (handoff to HSV if colored fingertips detected)">✨ Auto</button>
+        <button id="videoToggleBtn" class="btn icon" title="Toggle raw video underlay">👁</button>
+        <button id="autoBtn" class="btn" title="Auto-calibrate with MediaPipe Hands">✨ Auto</button>
         <button id="camBtn" class="btn icon" title="Toggle live webcam">📷</button>
-        <button id="gearBtn" class="btn icon" title="Tracker tuning">⚙</button>
+        <button id="gearBtn" class="btn icon" title="Tuning & Stability Audit">⚙</button>
       </div>
     </header>
 
     <main class="card">
-      <!-- Tap a chip, then click that colored dot on the live video -->
+      <!-- Coordinate System Selector + Color Calibration Chips -->
       <div class="row" style="justify-content:space-between;">
+        <div class="row" id="coordBtns">
+          <button class="chip pick" data-coord="rank_height" title="Highest finger above average of other two">Rank Y</button>
+          <button class="chip" data-coord="chain_angle" title="Angle of index→middle→thumb chain">Chain ∠</button>
+          <button class="chip" data-coord="pinch" title="Tip-to-thumb distance (3D when MP active)">Pinch</button>
+          <button class="chip" data-coord="curl_3d" title="3D PIP curl angle (requires MP Hands)">3D Curl</button>
+        </div>
         <div id="chips" class="row"></div>
-        <span id="status" class="mono muted">Drag dots to pinch</span>
       </div>
 
-      <canvas id="view" width="640" height="480"></canvas>
+      <!-- Abstracted Landmark-and-Line Canvas -->
+      <canvas id="view" width="640" height="440"></canvas>
 
-      <!-- Live Smash Output -->
-      <div class="out-row">
+      <!-- Edge-Latched State Pills (no spam on hold!) -->
+      <div class="row" style="justify-content:space-between;">
         <div class="row" style="gap:6px;">
-          <span id="kLeft" class="key">←</span>
-          <span id="kRight" class="key">→</span>
-          <span id="kA" class="key" title="Thumb + Index">A</span>
-          <span id="kB" class="key" title="Thumb + Middle">B</span>
-          <span id="kL" class="key" title="Thumb + Ring">L</span>
-          <span id="kSmash" class="key" title="Fast flick">⚡</span>
+          <span id="pLeft" class="key-pill">←<small>HOLD</small></span>
+          <span id="pRight" class="key-pill">→<small>HOLD</small></span>
+          <span id="pA" class="key-pill">A<small id="sA">EDGE</small></span>
+          <span id="pB" class="key-pill">B<small id="sB">EDGE</small></span>
+          <span id="pL" class="key-pill">L<small>HOLD</small></span>
+          <span id="pSmash" class="key-pill">⚡<small>FLICK</small></span>
         </div>
-        <span class="mono muted">160×120 · <strong id="foundCount">4/4</strong> dots</span>
+        <span id="degenBadge" class="mono muted">160×120 · <strong id="foundCount">4/4</strong></span>
+      </div>
+
+      <!-- Live Cause -> Effect Feedback Strip -->
+      <div class="strip">
+        <span id="causeEffect" style="color:var(--accent)">Drag dots or hit ✨ Auto — streams live to Dojo tab</span>
+        <span id="busBadge" style="color:var(--ok)">BUS ●</span>
       </div>
     </main>
   </div>
 
-  <!-- Hidden processing canvas (160x120) & webcam video -->
   <video id="video" playsinline muted class="hidden"></video>
   <canvas id="proc" width="160" height="120" class="hidden"></canvas>
 
-  <!-- Gear Drawer -->
+  <!-- Gear Drawer + Stability/Condition Audit -->
   <aside id="drawer" class="drawer hidden">
     <div class="row" style="justify-content:space-between;">
-      <strong>Tracker</strong>
+      <strong>Tracker &amp; Audit</strong>
       <button id="closeDrawerBtn" class="btn icon">✕</button>
     </div>
+    <a href="dojo.html" class="btn">Open Dojo (live receiver) →</a>
+    <label>Pinch Radius <span id="pinchVal" class="mono">46px</span>
+      <input id="pinchDist" type="range" min="20" max="95" value="46" />
+    </label>
     <label>Hue Tolerance <span id="hueVal" class="mono">22°</span>
       <input id="hueTol" type="range" min="6" max="45" value="22" />
     </label>
     <label>Min Saturation <span id="satVal" class="mono">0.42</span>
       <input id="minSat" type="range" min="15" max="85" value="42" />
     </label>
-    <label>Pinch Radius <span id="pinchVal" class="mono">42px</span>
-      <input id="pinchDist" type="range" min="18" max="90" value="42" />
-    </label>
-    <label>Flick Speed <span id="flickVal" class="mono">18px/f</span>
-      <input id="flickSpd" type="range" min="6" max="50" value="18" />
+    <label>Flick Speed <span id="flickVal" class="mono">22px/f</span>
+      <input id="flickSpd" type="range" min="8" max="55" value="22" />
     </label>
     <label style="flex-direction:row; justify-content:space-between; align-items:center;">
       <span>ROI Fast Box</span>
       <input id="useRoi" type="checkbox" checked />
     </label>
+    <hr style="border:none; border-top:1px solid var(--line); width:100%;" />
+    <div class="row" style="justify-content:space-between;">
+      <strong style="font-size:12px;">Coordinate Audit</strong>
+      <button id="auditBtn" class="btn" style="height:26px; padding:0 8px;">🧪 Audit</button>
+    </div>
+    <table id="auditTable">
+      <thead><tr><th>Mode</th><th>Stable</th><th>Flip</th><th>κ_eff</th></tr></thead>
+      <tbody><tr><td colspan="4" class="muted">Tap Audit to stress-test yaw/pitch/noise</td></tr></tbody>
+    </table>
   </aside>
 
-  <script>
+  <script type="module">
+    import {
+      EdgeLatch, emitBusEvent, HAND_CONNECTIONS,
+      analyzeHand3D, evaluateFingerCoords, auditCoordinateSystem,
+    } from "./js/bus.js";
+
     const PROC_W = 160, PROC_H = 120;
+    const TIP_INDICES = [4, 8, 12, 16];
     const $ = (id) => document.getElementById(id);
     const view = $("view"), vctx = view.getContext("2d");
     const proc = $("proc"), pctx = proc.getContext("2d", { willReadFrequently: true });
     const video = $("video");
 
-    // 4 colored fingertip markers (Thumb, Index, Middle, Ring)
     const DOTS = [
-      { id: "thumb", label: "Thumb", bind: "Base", hex: "#22d3ee", h: 188, s: 0.85, v: 0.9, x: 250, y: 260, px: 250, py: 260, found: true },
-      { id: "index", label: "Index", bind: "A", hex: "#4ade80", h: 142, s: 0.80, v: 0.9, x: 340, y: 205, px: 340, py: 205, found: true },
-      { id: "middle", label: "Mid", bind: "B", hex: "#e879f9", h: 292, s: 0.78, v: 0.9, x: 390, y: 265, px: 390, py: 265, found: true },
-      { id: "ring", label: "Ring", bind: "L", hex: "#facc15", h: 48, s: 0.85, v: 0.9, x: 355, y: 335, px: 355, py: 335, found: true },
+      { id: "thumb", label: "T", hex: "#22d3ee", h: 188, s: 0.85, v: 0.9, x: 225, y: 265, px: 225, py: 265, found: true },
+      { id: "index", label: "I", hex: "#4ade80", h: 142, s: 0.80, v: 0.9, x: 315, y: 170, px: 315, py: 170, found: true },
+      { id: "middle", label: "M", hex: "#e879f9", h: 292, s: 0.78, v: 0.9, x: 385, y: 235, px: 385, py: 235, found: true },
+      { id: "ring", label: "R", hex: "#facc15", h: 48, s: 0.85, v: 0.9, x: 445, y: 260, px: 445, py: 260, found: true },
     ];
 
-    let camActive = false, stream = null, rafId = null;
-    let pickTarget = null, dragDot = null, smashTimer = 0;
+    // Rising-edge latches: A/B/Smash fire ONCE on enter (must release to re-arm!)
+    const latches = {
+      A: new EdgeLatch("A", { mode: "tap", cooldownMs: 140 }),
+      B: new EdgeLatch("B", { mode: "tap", cooldownMs: 160 }),
+      L: new EdgeLatch("L", { mode: "hold", cooldownMs: 80 }),
+      Smash: new EdgeLatch("Smash", { mode: "tap", cooldownMs: 260 }),
+    };
+
+    let coordMode = "rank_height", showVideo = false;
+    let camActive = false, stream = null, pickTarget = null, dragDot = null, lastDrag = null;
+    let handLandmarker = null, trackMode = "sim", mpSamples = [], mpWarmFrames = 0;
+    let latestHandLm = null, latestHand3d = null, pulses = [], lastBroadcast = 0;
 
     function rgbToHsv(r, g, b) {
       r /= 255; g /= 255; b /= 255;
@@ -143,274 +184,324 @@
         if (max === r) h = ((g - b) / d) % 6;
         else if (max === g) h = (b - r) / d + 2;
         else h = (r - g) / d + 4;
-        h *= 60;
-        if (h < 0) h += 360;
+        h = (h * 60 + 360) % 360;
       }
       return [h, max === 0 ? 0 : d / max, max];
     }
+    const hueDist = (a, b) => { const d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; };
 
-    function hueDist(a, b) {
-      const d = Math.abs(a - b) % 360;
-      return d > 180 ? 360 - d : d;
+    function logCause(msg, col = "var(--accent)") {
+      const el = $("causeEffect");
+      el.textContent = msg;
+      el.style.color = col;
+    }
+
+    function addPulse(x, y, col, label) {
+      pulses.push({ x, y, r: 12, life: 1, col, label });
     }
 
     function renderChips() {
       $("chips").innerHTML = DOTS.map((d) => `
-        <button class="chip ${pickTarget === d.id ? "pick" : ""}" data-id="${d.id}" title="Click, then click your ${d.label} dot on video">
-          <span class="swatch" style="background:${d.hex}"></span>
-          <span>${d.label}</span>
-          <span class="mono muted">${d.bind}</span>
+        <button class="chip ${pickTarget === d.id ? "pick" : ""}" data-id="${d.id}" title="Tap to pick color on live video">
+          <span class="swatch" style="background:${d.hex}"></span>${d.label}
         </button>
       `).join("");
-      document.querySelectorAll(".chip").forEach((c) => c.onclick = () => {
+      $("chips").querySelectorAll(".chip").forEach((c) => c.onclick = () => {
         pickTarget = pickTarget === c.dataset.id ? null : c.dataset.id;
-        $("status").textContent = pickTarget ? `Click ${pickTarget} dot on canvas` : (camActive ? "Live tracking" : "Drag dots to pinch");
+        logCause(pickTarget ? `Click your ${pickTarget} dot on canvas` : "Ready");
         renderChips();
       });
     }
 
-    /** Single-pass 160×120 weighted centroid tracker with optional ROI box. */
     function trackBlobs(imgData) {
       const data = imgData.data;
       const hueTol = Number($("hueTol").value);
       const minSat = Number($("minSat").value) / 100;
       const useRoi = $("useRoi").checked;
-      const scaleX = view.width / PROC_W, scaleY = view.height / PROC_H;
+      const sx = view.width / PROC_W, sy = view.height / PROC_H;
       let foundTotal = 0;
 
       for (const dot of DOTS) {
-        let sx = 0, sy = 0, sw = 0;
+        let sumX = 0, sumY = 0, sumW = 0;
         let x0 = 0, x1 = PROC_W, y0 = 0, y1 = PROC_H;
         if (useRoi && dot.found) {
-          const cx = dot.x / scaleX, cy = dot.y / scaleY, r = 28;
-          x0 = Math.max(0, Math.floor(cx - r));
-          x1 = Math.min(PROC_W, Math.ceil(cx + r));
-          y0 = Math.max(0, Math.floor(cy - r));
-          y1 = Math.min(PROC_H, Math.ceil(cy + r));
+          const cx = dot.x / sx, cy = dot.y / sy, r = 28;
+          x0 = Math.max(0, Math.floor(cx - r)); x1 = Math.min(PROC_W, Math.ceil(cx + r));
+          y0 = Math.max(0, Math.floor(cy - r)); y1 = Math.min(PROC_H, Math.ceil(cy + r));
         }
-
         for (let y = y0; y < y1; y++) {
-          const rowOff = y * PROC_W * 4;
+          const row = y * PROC_W * 4;
           for (let x = x0; x < x1; x++) {
-            const idx = rowOff + x * 4;
+            const idx = row + x * 4;
             const [h, s, v] = rgbToHsv(data[idx], data[idx + 1], data[idx + 2]);
             if (s < minSat || v < 0.22) continue;
             const hd = hueDist(h, dot.h);
             if (hd <= hueTol) {
               const w = (1 - hd / hueTol) * s;
-              sx += x * w; sy += y * w; sw += w;
+              sumX += x * w; sumY += y * w; sumW += w;
             }
           }
         }
-
         dot.px = dot.x; dot.py = dot.y;
-        if (sw > 1.2) {
-          dot.x = (sx / sw) * scaleX;
-          dot.y = (sy / sw) * scaleY;
-          dot.found = true;
-          foundTotal++;
-        } else {
-          dot.found = false;
-        }
+        if (sumW > 1.2) { dot.x = (sumX / sumW) * sx; dot.y = (sumY / sumW) * sy; dot.found = true; foundTotal++; }
+        else dot.found = false;
       }
       return foundTotal;
     }
 
-    function evaluateInputs() {
-      const pinch = Number($("pinchDist").value);
-      const flick = Number($("flickSpd").value);
-      const [th, ix, md, rg] = DOTS;
-      const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-
-      const pinchA = th.found && ix.found && dist(th, ix) < pinch;
-      const pinchB = th.found && md.found && dist(th, md) < pinch;
-      const pinchL = th.found && rg.found && dist(th, rg) < pinch;
-      const dx = ix.x - th.x;
-      const goLeft = th.found && ix.found && dx < -130;
-      const goRight = th.found && ix.found && dx > 130;
-
-      const speed = Math.hypot(ix.x - ix.px, ix.y - ix.py);
-      if (ix.found && speed > flick) smashTimer = 10;
-      if (smashTimer > 0) smashTimer--;
-
-      $("kA").classList.toggle("active", pinchA);
-      $("kB").classList.toggle("active", pinchB);
-      $("kL").classList.toggle("active", pinchL);
-      $("kLeft").classList.toggle("active", goLeft);
-      $("kRight").classList.toggle("active", goRight);
-      $("kSmash").classList.toggle("smash", smashTimer > 0);
+    function setPill(elId, subId, state, baseLabel) {
+      const el = $(elId);
+      el.className = "key-pill";
+      if (state === "fire") { el.classList.add("fired"); if (subId) $(subId).textContent = "FIRED!"; }
+      else if (state === "held_blocked") { el.classList.add("held"); if (subId) $(subId).textContent = "HELD"; }
+      else if (state === "held" || state === "hold-on") { el.classList.add("hold-on"); }
+      else { if (subId) $(subId).textContent = baseLabel; }
     }
 
-    function drawOverlay() {
+    function evaluateAndDispatch(now) {
       const [th, ix, md, rg] = DOTS;
-      const pinch = Number($("pinchDist").value);
-      // Connecting lines from thumb to fingers
-      [ix, md, rg].forEach((f) => {
-        if (!th.found || !f.found) return;
-        const hit = Math.hypot(th.x - f.x, th.y - f.y) < pinch;
-        vctx.beginPath();
-        vctx.moveTo(th.x, th.y); vctx.lineTo(f.x, f.y);
-        vctx.strokeStyle = hit ? "#ffffff" : f.hex;
-        vctx.globalAlpha = hit ? 0.95 : 0.35;
-        vctx.lineWidth = hit ? 4 : 2;
-        vctx.stroke();
-        vctx.globalAlpha = 1;
-      });
-      // Centroid dots
+      const pinchPx = Number($("pinchDist").value);
+      const flick = Number($("flickSpd").value);
+      const pts = { thumb: th, index: ix, middle: md, ring: rg };
+      const scale = Math.max(40, Math.hypot(ix.x - md.x, ix.y - md.y));
+      const res = evaluateFingerCoords(coordMode, pts, { pinchPx, scale, hand3d: latestHand3d });
+
+      // Hysteresis exit conditions prevent jitter flicker & hold-spam!
+      const exitA = !res.active.A && (coordMode !== "pinch" || Math.hypot(th.x - ix.x, th.y - ix.y) > pinchPx * 1.25);
+      const exitB = !res.active.B && (coordMode !== "pinch" || Math.hypot(th.x - md.x, th.y - md.y) > pinchPx * 1.25);
+      const exitL = !res.active.L;
+
+      const sA = latches.A.update(res.active.A, exitA, now);
+      const sB = latches.B.update(res.active.B, exitB, now);
+      const sL = latches.L.update(res.active.L, exitL, now);
+      const speed = Math.hypot(ix.x - ix.px, ix.y - ix.py);
+      const sSm = latches.Smash.update(ix.found && speed > flick, speed < flick * 0.5, now);
+
+      setPill("pA", "sA", sA === "fire" ? "fire" : latches.A.latched ? "held_blocked" : "idle", "EDGE");
+      setPill("pB", "sB", sB === "fire" ? "fire" : latches.B.latched ? "held_blocked" : "idle", "EDGE");
+      setPill("pL", null, latches.L.latched ? "hold-on" : "idle", "HOLD");
+      $("pSmash").className = "key-pill" + (sSm === "fire" ? " smash" : "");
+
+      const dx = ix.x - th.x;
+      $("pLeft").className = "key-pill" + (th.found && ix.found && dx < -125 ? " hold-on" : "");
+      $("pRight").className = "key-pill" + (th.found && ix.found && dx > 125 ? " hold-on" : "");
+
+      if (sA === "fire") {
+        addPulse(ix.x, ix.y, "#22c55e", "A · JAB");
+        logCause(`${res.metric.label} → A · JAB (edge)`, "var(--ok)");
+        emitBusEvent({ type: "move", moveId: "jab", source: `${coordMode}:A`, latencyMs: trackMode === "mp" ? 48 : 34 });
+      } else if (sB === "fire") {
+        addPulse(md.x, md.y, "#e879f9", "B · UP+B");
+        logCause(`${res.metric.label} → B · UP+B (edge)`, "var(--ok)");
+        emitBusEvent({ type: "move", moveId: "upper", source: `${coordMode}:B`, latencyMs: trackMode === "mp" ? 54 : 38 });
+      } else if (sL === "fire") {
+        addPulse(rg.x, rg.y, "#38bdf8", "L · SHIELD");
+        logCause(`${res.metric.label} → L · SHIELD (hold)`, "var(--accent)");
+        emitBusEvent({ type: "move", moveId: "guard", source: `${coordMode}:L`, latencyMs: 32 });
+      } else if (sSm === "fire") {
+        addPulse(ix.x, ix.y, "#f59e0b", "⚡ SMASH");
+        logCause(`Speed ${Math.round(speed)}px/f → ⚡ F-SMASH`, "var(--warn)");
+        emitBusEvent({ type: "move", moveId: "fsmash", source: "flick", latencyMs: 36 });
+      } else if (sA === "held_blocked" || sB === "held_blocked") {
+        logCause("HELD — release finger to punch again", "var(--warn)");
+      } else if (res.degenerate) {
+        logCause(`DEGEN (${res.metric.label} collapsing) — turn wrist`, "var(--bad)");
+      }
+
+      $("degenBadge").innerHTML = `${res.metric.label}: <strong style="color:${res.degenerate ? "var(--bad)" : "var(--ok)"}">${res.metric.value.toFixed(1)}</strong>`;
+
+      // Broadcast abstracted hand skeleton to Dojo (~30 Hz cap to stay featherlight)
+      if (now - lastBroadcast > 32) {
+        lastBroadcast = now;
+        if (latestHandLm) {
+          emitBusEvent({ type: "hand", landmarks: latestHandLm, degenerate: res.degenerate });
+        } else {
+          emitBusEvent({
+            type: "dots",
+            dots: DOTS.map((d) => ({ x: d.x / view.width, y: d.y / view.height, hex: d.hex, found: d.found })),
+          });
+        }
+      }
+      return res;
+    }
+
+    function drawAbstractView(res) {
+      const [th, ix, md, rg] = DOTS;
+      const pinchPx = Number($("pinchDist").value);
+
+      // Subtle calibration grid
+      vctx.strokeStyle = "#172033"; vctx.lineWidth = 1;
+      for (let gx = 40; gx < view.width; gx += 40) { vctx.beginPath(); vctx.moveTo(gx, 0); vctx.lineTo(gx, view.height); vctx.stroke(); }
+      for (let gy = 40; gy < view.height; gy += 40) { vctx.beginPath(); vctx.moveTo(0, gy); vctx.lineTo(view.width, gy); vctx.stroke(); }
+
+      // Full 21-landmark abstracted hand skeleton (if MediaPipe Hands active)
+      if (latestHandLm) {
+        vctx.strokeStyle = res.degenerate ? "#f59e0b" : "#38bdf8";
+        vctx.lineWidth = 3;
+        vctx.lineCap = "round";
+        for (const [a, b] of HAND_CONNECTIONS) {
+          const pa = latestHandLm[a], pb = latestHandLm[b];
+          vctx.beginPath();
+          vctx.moveTo((1 - pa.x) * view.width, pa.y * view.height);
+          vctx.lineTo((1 - pb.x) * view.width, pb.y * view.height);
+          vctx.stroke();
+        }
+      }
+
+      // Coordinate-specific visual geometry cue!
+      if (coordMode === "pinch") {
+        // Dotted threshold circle directly around Thumb
+        vctx.save();
+        vctx.setLineDash([5, 5]);
+        vctx.strokeStyle = "rgba(56,189,248,0.5)";
+        vctx.lineWidth = 2;
+        vctx.beginPath(); vctx.arc(th.x, th.y, pinchPx, 0, Math.PI * 2); vctx.stroke();
+        vctx.restore();
+        [ix, md, rg].forEach((f) => {
+          vctx.beginPath(); vctx.moveTo(th.x, th.y); vctx.lineTo(f.x, f.y);
+          vctx.strokeStyle = f.hex; vctx.globalAlpha = 0.45; vctx.lineWidth = 2; vctx.stroke(); vctx.globalAlpha = 1;
+        });
+      } else if (coordMode === "chain_angle") {
+        // Glowing 2-segment chain: Index -> Middle -> Thumb
+        vctx.strokeStyle = "#f59e0b"; vctx.lineWidth = 4;
+        vctx.beginPath(); vctx.moveTo(ix.x, ix.y); vctx.lineTo(md.x, md.y); vctx.lineTo(th.x, th.y); vctx.stroke();
+        vctx.font = "700 13px ui-monospace,monospace"; vctx.fillStyle = "#f59e0b";
+        vctx.fillText(`${Math.round(res.angleDeg || 0)}°`, md.x + 14, md.y - 12);
+      } else if (coordMode === "rank_height") {
+        // Horizontal mean baseline across Index / Mid / Ring
+        const meanY = (ix.y + md.y + rg.y) / 3;
+        vctx.save();
+        vctx.setLineDash([6, 4]); vctx.strokeStyle = "rgba(241,245,249,0.4)"; vctx.lineWidth = 2;
+        vctx.beginPath(); vctx.moveTo(ix.x - 45, meanY); vctx.lineTo(rg.x + 45, meanY); vctx.stroke();
+        vctx.restore();
+        [ix, md, rg].forEach((f) => {
+          vctx.strokeStyle = f.hex; vctx.lineWidth = 3;
+          vctx.beginPath(); vctx.moveTo(f.x, meanY); vctx.lineTo(f.x, f.y); vctx.stroke();
+        });
+      }
+
+      // Landmark nodes
       for (const d of DOTS) {
         if (!d.found) continue;
-        vctx.beginPath(); vctx.arc(d.x, d.y, 16, 0, Math.PI * 2);
-        vctx.fillStyle = d.hex + "44"; vctx.fill();
+        vctx.beginPath(); vctx.arc(d.x, d.y, 14, 0, Math.PI * 2);
+        vctx.fillStyle = d.hex + "33"; vctx.fill();
         vctx.strokeStyle = d.hex; vctx.lineWidth = 2.5; vctx.stroke();
-        vctx.font = "700 11px ui-monospace,monospace";
-        vctx.textAlign = "center"; vctx.fillStyle = "#fff";
-        vctx.fillText(d.bind === "Base" ? "T" : d.bind, d.x, d.y + 4);
+        vctx.font = "700 11px ui-monospace,monospace"; vctx.textAlign = "center"; vctx.fillStyle = "#fff";
+        vctx.fillText(d.label, d.x, d.y + 4);
+      }
+
+      // Shockwave trigger pulses
+      pulses = pulses.filter((p) => p.life > 0);
+      for (const p of pulses) {
+        p.r += 3.2; p.life -= 0.045;
+        vctx.save();
+        vctx.globalAlpha = Math.max(0, p.life);
+        vctx.strokeStyle = p.col; vctx.lineWidth = 3;
+        vctx.beginPath(); vctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); vctx.stroke();
+        vctx.font = "800 12px ui-monospace,monospace"; vctx.fillStyle = p.col; vctx.textAlign = "center";
+        vctx.fillText(p.label, p.x, p.y - p.r * 0.6 - 6);
+        vctx.restore();
       }
     }
 
-    const TIP_INDICES = [4, 8, 12, 16]; // Thumb, Index, Middle, Ring
-    let handLandmarker = null, trackMode = "sim", mpSamples = [], mpWarmFrames = 0;
-
     function sampleAvgHsv(px, py) {
       let r = 0, g = 0, b = 0, n = 0;
-      for (let dy = -1; dy <= 1; dy++) {
-        for (let dx = -1; dx <= 1; dx++) {
-          const x = Math.max(0, Math.min(PROC_W - 1, Math.floor(px + dx)));
-          const y = Math.max(0, Math.min(PROC_H - 1, Math.floor(py + dy)));
-          const d = pctx.getImageData(x, y, 1, 1).data;
-          r += d[0]; g += d[1]; b += d[2]; n++;
-        }
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const d = pctx.getImageData(Math.max(0, Math.min(PROC_W - 1, Math.floor(px + dx))), Math.max(0, Math.min(PROC_H - 1, Math.floor(py + dy))), 1, 1).data;
+        r += d[0]; g += d[1]; b += d[2]; n++;
       }
       r = Math.round(r / n); g = Math.round(g / n); b = Math.round(b / n);
       const [h, s, v] = rgbToHsv(r, g, b);
       return { h, s, v, r, g, b };
     }
 
-    function tryHandoffFromSamples() {
-      const candidates = DOTS.map((d, i) => {
+    function tryHandoff() {
+      const cands = DOTS.map((d, i) => {
         const list = mpSamples.map((fr) => fr[i]).filter(Boolean);
         if (!list.length) return null;
         const avgS = list.reduce((a, x) => a + x.s, 0) / list.length;
         const avgV = list.reduce((a, x) => a + x.v, 0) / list.length;
-        // Circular mean hue
-        const sinSum = list.reduce((a, x) => a + Math.sin(x.h * Math.PI / 180), 0);
-        const cosSum = list.reduce((a, x) => a + Math.cos(x.h * Math.PI / 180), 0);
-        const avgH = (Math.atan2(sinSum, cosSum) * 180 / Math.PI + 360) % 360;
+        const avgH = (Math.atan2(list.reduce((a, x) => a + Math.sin(x.h * Math.PI / 180), 0), list.reduce((a, x) => a + Math.cos(x.h * Math.PI / 180), 0)) * 180 / Math.PI + 360) % 360;
         const last = list[list.length - 1];
         return { idx: i, h: avgH, s: avgS, v: avgV, hex: `rgb(${last.r},${last.g},${last.b})` };
       }).filter((c) => c && c.s >= 0.35 && c.v >= 0.22);
-
-      // Keep only mutually distinct hues (>= 28 deg apart)
       const distinct = [];
-      for (const c of candidates) {
-        if (distinct.every((d) => hueDist(d.h, c.h) >= 28)) distinct.push(c);
-      }
-
+      for (const c of cands) if (distinct.every((d) => hueDist(d.h, c.h) >= 28)) distinct.push(c);
       if (distinct.length >= 4) {
-        for (const c of distinct) {
-          DOTS[c.idx].h = c.h; DOTS[c.idx].s = c.s; DOTS[c.idx].v = c.v; DOTS[c.idx].hex = c.hex;
-        }
+        distinct.forEach((c) => Object.assign(DOTS[c.idx], { h: c.h, s: c.s, v: c.v, hex: c.hex }));
         renderChips();
         if (handLandmarker) { handLandmarker.close(); handLandmarker = null; }
-        trackMode = "hsv";
-        $("modeBadge").textContent = "HSV (auto)";
-        $("modeBadge").style.color = "var(--ok)";
-        $("status").textContent = "4 colors locked → dropped MediaPipe!";
+        latestHandLm = null; latestHand3d = null; trackMode = "hsv";
+        $("modeBadge").textContent = "HSV (auto)"; $("modeBadge").style.color = "var(--ok)";
         $("autoBtn").classList.remove("live");
-      } else if (distinct.length > 0) {
-        for (const c of distinct) {
-          DOTS[c.idx].h = c.h; DOTS[c.idx].s = c.s; DOTS[c.idx].v = c.v; DOTS[c.idx].hex = c.hex;
-        }
-        renderChips();
+        logCause("4 glove colors locked → dropped MediaPipe!", "var(--ok)");
+      } else {
         $("modeBadge").textContent = `MP (${distinct.length}/4 colors)`;
         $("modeBadge").style.color = "var(--warn)";
-        $("status").textContent = `Found ${distinct.length}/4 colors — staying on MP`;
-      } else {
-        $("modeBadge").textContent = "MP (no colors)";
-        $("modeBadge").style.color = "var(--warn)";
-        $("status").textContent = "Bare hand — MP active (~14ms warning)";
+        logCause("Bare/partial hand — staying on MP (~14ms)", "var(--warn)");
       }
     }
 
     function tick() {
       const t0 = performance.now();
       let found = 4;
+      latestHand3d = null;
       if (camActive && video.readyState >= 2) {
-        // Mirror draw onto 160x120 processing canvas
-        pctx.save();
-        pctx.scale(-1, 1);
-        pctx.drawImage(video, -PROC_W, 0, PROC_W, PROC_H);
-        pctx.restore();
-
+        pctx.save(); pctx.scale(-1, 1); pctx.drawImage(video, -PROC_W, 0, PROC_W, PROC_H); pctx.restore();
         if (trackMode === "mp" && handLandmarker) {
           const res = handLandmarker.detectForVideo(video, t0);
           found = 0;
           if (res.landmarks && res.landmarks[0]) {
-            const lm = res.landmarks[0];
-            const frameSamples = [];
+            latestHandLm = res.landmarks[0];
+            latestHand3d = analyzeHand3D(latestHandLm);
+            const fs = [];
             DOTS.forEach((dot, i) => {
-              const tip = lm[TIP_INDICES[i]];
+              const tip = latestHandLm[TIP_INDICES[i]];
               dot.px = dot.x; dot.py = dot.y;
-              dot.x = (1 - tip.x) * view.width; // mirror X
-              dot.y = tip.y * view.height;
-              dot.found = true;
-              found++;
-              if (mpWarmFrames < 12) {
-                frameSamples[i] = sampleAvgHsv((1 - tip.x) * PROC_W, tip.y * PROC_H);
-              }
+              dot.x = (1 - tip.x) * view.width; dot.y = tip.y * view.height; dot.found = true; found++;
+              if (mpWarmFrames < 12) fs[i] = sampleAvgHsv((1 - tip.x) * PROC_W, tip.y * PROC_H);
             });
-            if (mpWarmFrames < 12) {
-              mpSamples.push(frameSamples);
-              mpWarmFrames++;
-              if (mpWarmFrames === 12) tryHandoffFromSamples();
-            }
+            if (mpWarmFrames < 12) { mpSamples.push(fs); mpWarmFrames++; if (mpWarmFrames === 12) tryHandoff(); }
           } else {
+            latestHandLm = null;
             DOTS.forEach((d) => d.found = false);
           }
         } else {
-          const img = pctx.getImageData(0, 0, PROC_W, PROC_H);
-          found = trackBlobs(img);
+          latestHandLm = null;
+          found = trackBlobs(pctx.getImageData(0, 0, PROC_W, PROC_H));
         }
 
-        // Mirror draw onto display canvas
-        vctx.save();
-        vctx.scale(-1, 1);
-        vctx.drawImage(video, -view.width, 0, view.width, view.height);
-        vctx.restore();
+        if (showVideo) {
+          vctx.save(); vctx.globalAlpha = 0.45; vctx.scale(-1, 1); vctx.drawImage(video, -view.width, 0, view.width, view.height); vctx.restore();
+        } else {
+          vctx.fillStyle = "#070a12"; vctx.fillRect(0, 0, view.width, view.height);
+        }
       } else {
-        vctx.fillStyle = "#070a12";
-        vctx.fillRect(0, 0, view.width, view.height);
-        for (const d of DOTS) { d.px = d.x; d.py = d.y; }
+        latestHandLm = null;
+        vctx.fillStyle = "#070a12"; vctx.fillRect(0, 0, view.width, view.height);
+        DOTS.forEach((d) => { d.px = d.x; d.py = d.y; });
         if (dragDot && lastDrag) { dragDot.px = lastDrag.x; dragDot.py = lastDrag.y; lastDrag = { x: dragDot.x, y: dragDot.y }; }
       }
-      evaluateInputs();
-      drawOverlay();
-      const ms = performance.now() - t0;
-      $("trackMs").textContent = `${ms.toFixed(2)}ms`;
+
+      const evalRes = evaluateAndDispatch(t0);
+      drawAbstractView(evalRes);
+      $("trackMs").textContent = `${(performance.now() - t0).toFixed(2)}ms`;
       $("foundCount").textContent = `${found}/4`;
-      rafId = requestAnimationFrame(tick);
+      requestAnimationFrame(tick);
     }
 
-    let lastDrag = null;
     function canvasPos(e) {
       const r = view.getBoundingClientRect();
       return { x: (e.clientX - r.left) * (view.width / r.width), y: (e.clientY - r.top) * (view.height / r.height) };
     }
-
     view.addEventListener("pointerdown", (e) => {
       const pos = canvasPos(e);
       if (pickTarget && camActive) {
-        const px = Math.floor(pos.x * PROC_W / view.width), py = Math.floor(pos.y * PROC_H / view.height);
-        const d = pctx.getImageData(px, py, 1, 1).data;
+        const d = pctx.getImageData(Math.floor(pos.x * PROC_W / view.width), Math.floor(pos.y * PROC_H / view.height), 1, 1).data;
         const [h, s, v] = rgbToHsv(d[0], d[1], d[2]);
         const target = DOTS.find((x) => x.id === pickTarget);
-        target.h = h; target.s = s; target.v = v;
-        target.hex = `rgb(${d[0]},${d[1]},${d[2]})`;
-        target.x = pos.x; target.y = pos.y; target.found = true;
-        pickTarget = null;
-        $("status").textContent = `Locked ${target.label} (${Math.round(h)}°)`;
-        renderChips();
-        return;
+        Object.assign(target, { h, s, v, hex: `rgb(${d[0]},${d[1]},${d[2]})`, x: pos.x, y: pos.y, found: true });
+        pickTarget = null; logCause(`Locked ${target.id} (${Math.round(h)}°)`, "var(--ok)"); renderChips(); return;
       }
       if (!camActive) {
         dragDot = DOTS.find((d) => Math.hypot(d.x - pos.x, d.y - pos.y) < 28) || null;
@@ -425,81 +516,68 @@
     });
     window.addEventListener("pointerup", () => { dragDot = null; lastDrag = null; });
 
+    $("coordBtns").querySelectorAll(".chip").forEach((b) => b.onclick = () => {
+      $("coordBtns").querySelectorAll(".chip").forEach((x) => x.classList.remove("pick"));
+      b.classList.add("pick");
+      coordMode = b.dataset.coord;
+      Object.values(latches).forEach((l) => l.reset());
+      logCause(`Coordinate system: ${b.textContent}`);
+    });
+    $("videoToggleBtn").onclick = () => { showVideo = !showVideo; $("videoToggleBtn").classList.toggle("on", showVideo); };
     $("camBtn").onclick = async () => {
       if (camActive) {
-        camActive = false;
-        trackMode = "sim";
+        camActive = false; trackMode = "sim";
         if (handLandmarker) { handLandmarker.close(); handLandmarker = null; }
         if (stream) stream.getTracks().forEach((t) => t.stop());
         video.srcObject = null;
-        $("camBtn").classList.remove("live");
-        $("autoBtn").classList.remove("live");
-        $("modeBadge").textContent = "sim";
-        $("modeBadge").style.color = "";
-        $("status").textContent = "Drag dots to pinch";
+        $("camBtn").classList.remove("live"); $("autoBtn").classList.remove("live"); $("modeBadge").textContent = "sim";
         return;
       }
       try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 120 } },
-          audio: false,
-        });
-        video.srcObject = stream;
-        await video.play();
-        camActive = true;
-        trackMode = "hsv";
-        $("camBtn").classList.add("live");
-        $("modeBadge").textContent = "HSV";
-        $("status").textContent = "Tap a chip + dot, or hit ✨ Auto";
-      } catch (err) {
-        $("status").textContent = err.message;
-      }
+        stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 120 } }, audio: false });
+        video.srcObject = stream; await video.play();
+        camActive = true; trackMode = "hsv"; $("camBtn").classList.add("live"); $("modeBadge").textContent = "HSV";
+      } catch (err) { logCause(err.message, "var(--bad)"); }
     };
-
     $("autoBtn").onclick = async () => {
       if (!camActive) await $("camBtn").onclick();
       if (!camActive) return;
       if (trackMode === "mp" && handLandmarker) {
-        handLandmarker.close(); handLandmarker = null;
-        trackMode = "hsv";
-        $("autoBtn").classList.remove("live");
-        $("modeBadge").textContent = "HSV";
-        $("modeBadge").style.color = "";
-        $("status").textContent = "Switched to pure HSV";
-        return;
+        handLandmarker.close(); handLandmarker = null; trackMode = "hsv";
+        $("autoBtn").classList.remove("live"); $("modeBadge").textContent = "HSV"; return;
       }
-      $("status").textContent = "Loading MediaPipe Hands...";
       try {
         const vision = await import("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs");
-        const fileset = await vision.FilesetResolver.forVisionTasks(
-          "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
-        );
+        const fileset = await vision.FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
         handLandmarker = await vision.HandLandmarker.createFromOptions(fileset, {
-          baseOptions: {
-            modelAssetPath:
-              "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
-            delegate: "GPU",
-          },
-          runningMode: "VIDEO",
-          numHands: 1,
+          baseOptions: { modelAssetPath: "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task", delegate: "GPU" },
+          runningMode: "VIDEO", numHands: 1,
         });
-        mpSamples = [];
-        mpWarmFrames = 0;
-        trackMode = "mp";
-        $("autoBtn").classList.add("live");
-        $("modeBadge").textContent = "MP (calibrating)";
-        $("modeBadge").style.color = "var(--warn)";
-        $("status").textContent = "Show 4 fingertips — sampling 12 frames...";
-      } catch (err) {
-        $("status").textContent = `MP load failed: ${err.message}`;
-      }
+        mpSamples = []; mpWarmFrames = 0; trackMode = "mp";
+        $("autoBtn").classList.add("live"); $("modeBadge").textContent = "MP (calibrating)";
+      } catch (err) { logCause(err.message, "var(--bad)"); }
+    };
+
+    $("auditBtn").onclick = () => {
+      const [th, ix, md, rg] = DOTS;
+      const pts = { thumb: th, index: ix, middle: md, ring: rg };
+      const scale = Math.max(40, Math.hypot(ix.x - md.x, ix.y - md.y));
+      const rows = ["rank_height", "chain_angle", "pinch"].map((m) => auditCoordinateSystem(m, pts, { scale, samples: 100 }));
+      $("auditTable").querySelector("tbody").innerHTML = rows.map((r) => `
+        <tr>
+          <td>${r.mode.replace("_", " ")}</td>
+          <td style="color:${r.stability >= 0.8 ? "var(--ok)" : r.stability >= 0.6 ? "var(--warn)" : "var(--bad)"}">${Math.round(r.stability * 100)}%</td>
+          <td>${Math.round(r.flipRate * 100)}%</td>
+          <td>${r.condEff.toFixed(1)}</td>
+        </tr>
+      `).join("");
     };
 
     $("gearBtn").onclick = () => $("drawer").classList.toggle("hidden");
     $("closeDrawerBtn").onclick = () => $("drawer").classList.add("hidden");
+    $("pinchDist").oninput = (e) => $("pinchVal").textContent = `${e.target.value}px`;
     $("hueTol").oninput = (e) => $("hueVal").textContent = `${e.target.value}°`;
     $("minSat").oninput = (e) => $("satVal").textContent = (Number(e.target.value) / 100).toFixed(2);
-    $("pinchDist").oninput = (e) => $("pinchVal").textContent = `${e.target.value}px`;
     $("flickSpd").oninput = (e) => $("flickVal").textContent = `${e.target.value}px/f`;
 
     renderChips();

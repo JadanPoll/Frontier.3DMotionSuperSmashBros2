@@ -177,6 +177,9 @@
       NOSE, L_SH, R_SH, L_EL, R_EL, L_WR, R_WR, L_HP, R_HP, L_KN, R_KN, L_AN, R_AN,
       normalizeLandmarks, computeSimilarity, VoiceCueEngine, startWebcamMediaPipe,
     } from "./js/engine.js";
+    import {
+      EdgeLatch, onBusEvent, analyzeHand3D, HAND_CONNECTIONS, BODY_CONNECTIONS,
+    } from "./js/bus.js";
 
     const MOVES = [
       { id:"ref", key:"—", name:"GC Controller", dispCm:0.3, neuro:45, travel:12, dmg:0, kb:0, color:"#94a3b8", o:"O(1)", baseline:true },
@@ -360,8 +363,36 @@
       step();
     };
 
+    // ---- Rising-Edge Latches (prevents hold-spam on attacks!) ----
+    const poseLatches = {
+      jab: new EdgeLatch("jab", { mode: "tap", cooldownMs: 160 }),
+      upper: new EdgeLatch("upper", { mode: "tap", cooldownMs: 180 }),
+      guard: new EdgeLatch("guard", { mode: "hold", cooldownMs: 80 }),
+    };
+
+    // Live abstracted skeleton state (body landmarks, hand landmarks, or HSV dots)
+    let liveBodyLm = null, liveHandLm = null, liveHandDegen = false, liveDots = null, liveDataAt = 0;
+
+    // Subscribe to BroadcastChannel('smash-motion-bus') from puppet.html / index.html
+    onBusEvent((ev) => {
+      liveDataAt = performance.now();
+      if (ev.type === "move" && ev.moveId) {
+        const m = MOVES.find((x) => x.id === ev.moveId);
+        if (m) {
+          setBanner(`${(ev.source || "BUS").toUpperCase()} → ${m.name}`, m.color, 40);
+          fire(m, ev.latencyMs ?? null);
+        }
+      } else if (ev.type === "hand" && ev.landmarks) {
+        liveHandLm = ev.landmarks; liveHandDegen = !!ev.degenerate; liveBodyLm = null; liveDots = null;
+      } else if (ev.type === "skeleton" && ev.landmarks) {
+        liveBodyLm = ev.landmarks; liveHandLm = null; liveDots = null;
+      } else if (ev.type === "dots" && ev.dots) {
+        liveDots = ev.dots; liveHandLm = null; liveBodyLm = null;
+      }
+    });
+
     // ---- Live BODY (MediaPipe Pose) inside Dojo ----
-    let stopBody = null, stopFingers = null, lastPoseFire = 0;
+    let stopBody = null, stopFingers = null;
     const bodyTemplates = (() => {
       const mkBody = (o = {}) => {
         const pts = {
@@ -385,6 +416,7 @@
     function stopAllCam() {
       if (stopBody) { stopBody(); stopBody = null; }
       if (stopFingers) { stopFingers(); stopFingers = null; }
+      Object.values(poseLatches).forEach((l) => l.reset());
       $("pipVideo").classList.add("hidden");
       $("bodyBtn").classList.remove("live");
       $("fingerBtn").classList.remove("live");
@@ -396,26 +428,27 @@
       setBanner("Loading Body Camera...", "#38bdf8", 90);
       try {
         stopBody = await startWebcamMediaPipe($("pipVideo"), ({ landmarks, ts }) => {
-          if (ts - lastPoseFire < 350) return;
+          liveBodyLm = landmarks; liveHandLm = null; liveDots = null; liveDataAt = ts;
           const live = normalizeLandmarks(landmarks, true, 0.45);
           for (const id of ["upper", "jab", "guard"]) {
             const s = computeSimilarity(live, bodyTemplates[id], "upper_body", 0.45, 0.65).score;
-            if (s >= 0.84) {
-              lastPoseFire = ts;
+            const st = poseLatches[id].update(s >= 0.84, s < 0.74, ts);
+            if (st === "fire") {
               fire(MOVES.find((m) => m.id === id));
-              break;
+            } else if (st === "held_blocked" && poseLatches[id].blockedCount === 18) {
+              setBanner("HELD — release pose to re-arm!", "#f59e0b", 35);
             }
           }
         });
         $("pipVideo").classList.remove("hidden");
         $("bodyBtn").classList.add("live");
-        setBanner("BODY LIVE — throw a Jab / Uppercut / Guard!", "#22c55e", 80);
+        setBanner("BODY LIVE — live skeleton is P1!", "#22c55e", 80);
       } catch (err) {
         setBanner(err.message, "#ef4444", 90);
       }
     };
 
-    // ---- Live FINGERS (MediaPipe Hands pinch) inside Dojo ----
+    // ---- Live FINGERS (MediaPipe Hands 3D pinch + EdgeLatch + degeneracy guard) ----
     $("fingerBtn").onclick = async () => {
       if (stopFingers) { stopAllCam(); return; }
       stopAllCam();
@@ -430,19 +463,31 @@
           baseOptions: { modelAssetPath: "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task", delegate: "GPU" },
           runningMode: "VIDEO", numHands: 1,
         });
-        let alive = true, lastVt = -1, lastPinch = 0, raf = null;
+        let alive = true, lastVt = -1, raf = null;
         const loopF = () => {
           if (!alive) return;
           if (video.readyState >= 2 && video.currentTime !== lastVt) {
             lastVt = video.currentTime;
             const now = performance.now();
             const res = hl.detectForVideo(video, now);
-            if (res.landmarks && res.landmarks[0] && now - lastPinch > 240) {
+            if (res.landmarks && res.landmarks[0]) {
               const lm = res.landmarks[0];
-              const d = (a, b) => Math.hypot(lm[a].x - lm[b].x, lm[a].y - lm[b].y);
-              if (d(4, 8) < 0.055) { lastPinch = now; fire(MOVES.find((m) => m.id === "jab"), 48); }
-              else if (d(4, 12) < 0.055) { lastPinch = now; fire(MOVES.find((m) => m.id === "upper"), 56); }
-              else if (d(4, 16) < 0.055) { lastPinch = now; fire(MOVES.find((m) => m.id === "guard"), 40); }
+              const h3 = analyzeHand3D(lm);
+              liveHandLm = lm; liveHandDegen = h3.degenerate; liveBodyLm = null; liveDots = null; liveDataAt = now;
+              if (h3.degenerate) {
+                setBanner("EDGE-ON HAND — rotate wrist toward cam", "#f59e0b", 12);
+              } else {
+                const sJ = poseLatches.jab.update(h3.pinches3D.index < 0.42, h3.pinches3D.index > 0.56, now);
+                const sU = poseLatches.upper.update(h3.pinches3D.middle < 0.42, h3.pinches3D.middle > 0.56, now);
+                const sG = poseLatches.guard.update(h3.pinches3D.ring < 0.42, h3.pinches3D.ring > 0.56, now);
+                if (sJ === "fire") fire(MOVES.find((m) => m.id === "jab"), 48);
+                if (sU === "fire") fire(MOVES.find((m) => m.id === "upper"), 56);
+                if (sG === "fire") fire(MOVES.find((m) => m.id === "guard"), 40);
+                if ((sJ === "held_blocked" && poseLatches.jab.blockedCount === 16) ||
+                    (sU === "held_blocked" && poseLatches.upper.blockedCount === 16)) {
+                  setBanner("HELD — open pinch to re-arm!", "#f59e0b", 35);
+                }
+              }
             }
           }
           raf = requestAnimationFrame(loopF);
@@ -450,7 +495,7 @@
         loopF();
         stopFingers = () => { alive = false; if (raf) cancelAnimationFrame(raf); stream.getTracks().forEach((t) => t.stop()); video.srcObject = null; hl.close(); };
         $("fingerBtn").classList.add("live");
-        setBanner("FINGERS LIVE — pinch Index=Jab · Mid=Up+B · Ring=Shield", "#22c55e", 90);
+        setBanner("FINGERS LIVE (3D + edge-latch!)", "#22c55e", 90);
       } catch (err) {
         setBanner(err.message, "#ef4444", 90);
       }
@@ -502,6 +547,46 @@
       ctx.stroke(); ctx.restore();
     }
 
+    function drawLiveFighter(x, y, col, o) {
+      ctx.save();
+      if (o.shield > 0) {
+        ctx.beginPath(); ctx.arc(x, y - 42, 48, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(56,189,248,.22)"; ctx.fill();
+        ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 2.5; ctx.stroke();
+      }
+      if (liveBodyLm) {
+        const lh = liveBodyLm[23], rh = liveBodyLm[24];
+        const ox = (lh.x + rh.x) * 0.5, oy = (lh.y + rh.y) * 0.5;
+        const sc = 190;
+        const pt = (i) => [x + (1 - liveBodyLm[i].x - (1 - ox)) * sc, y - 40 + (liveBodyLm[i].y - oy) * sc];
+        ctx.strokeStyle = col; ctx.lineWidth = 5; ctx.lineCap = "round";
+        for (const [a, b] of BODY_CONNECTIONS) {
+          const [x1, y1] = pt(a), [x2, y2] = pt(b);
+          ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+        }
+        const [nx, ny] = pt(0);
+        ctx.beginPath(); ctx.arc(nx, ny, 11, 0, Math.PI * 2); ctx.stroke();
+      } else if (liveHandLm) {
+        const w = liveHandLm[0];
+        const sc = 240;
+        const pt = (i) => [x + (w.x - liveHandLm[i].x) * sc, y - 20 + (liveHandLm[i].y - w.y) * sc];
+        ctx.strokeStyle = liveHandDegen ? "#f59e0b" : col; ctx.lineWidth = 4; ctx.lineCap = "round";
+        for (const [a, b] of HAND_CONNECTIONS) {
+          const [x1, y1] = pt(a), [x2, y2] = pt(b);
+          ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+        }
+      } else if (liveDots && liveDots.length) {
+        const sc = 150;
+        liveDots.forEach((d) => {
+          if (!d.found) return;
+          const px = x + (d.x - 0.5) * sc, py = y - 45 + (d.y - 0.5) * sc;
+          ctx.beginPath(); ctx.arc(px, py, 8, 0, Math.PI * 2);
+          ctx.fillStyle = d.hex; ctx.fill();
+        });
+      }
+      ctx.restore();
+    }
+
     function loop() {
       if (hitstop > 0) { hitstop--; requestAnimationFrame(loop); return; }
       ctx.save();
@@ -515,7 +600,9 @@
       state.c.x = Math.max(440, Math.min(750, state.c.x + state.c.vx)); state.c.vx *= 0.88;
       if (!state.c.hit && !state.c.dodge) state.c.x += (570 - state.c.x) * 0.04;
       if (state.c.dodge > 0) state.c.dodge--; if (state.c.hit > 0) state.c.hit--;
-      drawFighter(state.p.x, state.p.y, state.p.color, state.p);
+      const hasLive = (liveBodyLm || liveHandLm || liveDots) && (performance.now() - liveDataAt < 1500);
+      if (hasLive) drawLiveFighter(state.p.x, state.p.y, state.p.color, state.p);
+      else drawFighter(state.p.x, state.p.y, state.p.color, state.p);
       drawFighter(state.c.x, state.c.y, state.c.color, state.c);
       state.sparks = state.sparks.filter((s) => s.life > 0);
       for (const s of state.sparks) { s.x += s.vx; s.y += s.vy; s.life--; ctx.fillStyle = s.col; ctx.fillRect(s.x, s.y, 4, 4); }

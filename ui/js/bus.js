@@ -1,0 +1,313 @@
+/**
+ * Frontier Motion Smash — Shared BroadcastChannel Bus & Edge-Latch Trigger
+ *
+ * 1. Connects puppet.html / index.html / dojo.html across tabs with zero latency.
+ * 2. EdgeLatch enforces Schmitt-trigger hysteresis so holding a punch pose fires
+ *    ONCE (must release below exit threshold to re-arm), while shields/movement
+ *    can still use continuous "hold" mode.
+ */
+
+const CHANNEL_NAME = "smash-motion-bus";
+let _channel = null;
+
+function getChannel() {
+  if (typeof BroadcastChannel === "undefined") return null;
+  if (!_channel) _channel = new BroadcastChannel(CHANNEL_NAME);
+  return _channel;
+}
+
+/** Broadcast a semantic input event (e.g. from puppet.html or index.html to dojo.html). */
+export function emitBusEvent(payload) {
+  const ch = getChannel();
+  if (!ch) return;
+  try {
+    ch.postMessage({ ...payload, sentAt: performance.now() });
+  } catch {
+    // Ignore closed/blocked channels silently.
+  }
+}
+
+/** Subscribe to bus events from other tabs. Returns unsubscribe(). */
+export function onBusEvent(handler) {
+  const ch = getChannel();
+  if (!ch) return () => {};
+  const listener = (e) => {
+    if (e && e.data) handler(e.data);
+  };
+  ch.addEventListener("message", listener);
+  return () => ch.removeEventListener("message", listener);
+}
+
+/**
+ * Schmitt-trigger edge latch for a single action.
+ * - mode "tap": fires ONCE on rising edge; blocks re-fire while held until released below exit.
+ * - mode "hold": emits "down" on enter, stays active while held, emits "up" on exit.
+ */
+export class EdgeLatch {
+  constructor(id, { mode = "tap", cooldownMs = 140 } = {}) {
+    this.id = id;
+    this.mode = mode;
+    this.cooldownMs = cooldownMs;
+    this.latched = false;
+    this.lastFireMs = -Infinity;
+    this.blockedCount = 0;
+  }
+
+  /**
+   * Update state with boolean enter/exit conditions.
+   * Returns: "fire" | "up" | "held_blocked" | "held" | "cooldown" | "idle"
+   */
+  update(isEnter, isExit, nowMs = performance.now()) {
+    if (this.latched) {
+      if (isExit) {
+        this.latched = false;
+        this.blockedCount = 0;
+        return this.mode === "hold" ? "up" : "released";
+      }
+      if (this.mode === "tap" && isEnter) {
+        this.blockedCount++;
+        return "held_blocked";
+      }
+      return "held";
+    }
+    if (isEnter) {
+      if (nowMs - this.lastFireMs < this.cooldownMs) return "cooldown";
+      this.latched = true;
+      this.lastFireMs = nowMs;
+      this.blockedCount = 0;
+      return "fire";
+    }
+    return "idle";
+  }
+
+  reset() {
+    this.latched = false;
+    this.blockedCount = 0;
+  }
+}
+
+export const HAND_CONNECTIONS = [
+  [0,1],[1,2],[2,3],[3,4],
+  [0,5],[5,6],[6,7],[7,8],
+  [5,9],[9,10],[10,11],[11,12],
+  [9,13],[13,14],[14,15],[15,16],
+  [13,17],[17,18],[18,19],[19,20],
+  [0,17],
+];
+
+export const BODY_CONNECTIONS = [
+  [11,12],[11,23],[12,24],[23,24],
+  [11,13],[13,15],[12,14],[14,16],
+  [23,25],[25,27],[24,26],[26,28],
+];
+
+const _sub3 = (a, b) => [a.x - b.x, a.y - b.y, (a.z || 0) - (b.z || 0)];
+const _cross = (a, b) => [
+  a[1] * b[2] - a[2] * b[1],
+  a[2] * b[0] - a[0] * b[2],
+  a[0] * b[1] - a[1] * b[0],
+];
+const _len3 = (v) => Math.hypot(v[0], v[1], v[2]);
+const _dist3 = (a, b) => _len3(_sub3(a, b));
+const _curlAngle = (a, b, c) => {
+  const u = _sub3(a, b), v = _sub3(c, b);
+  const den = _len3(u) * _len3(v);
+  if (den < 1e-6) return 0;
+  const cos = Math.max(-1, Math.min(1, (u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / den));
+  return Math.acos(cos) * (180 / Math.PI);
+};
+
+/**
+ * Invariant 3D hand analysis solving 2D projection foreshortening:
+ * - `palmScale`: dist3D(wrist, middle_mcp) — camera-distance invariant.
+ * - `facing`: |palmNormal.z| in [0,1] — drops near 0 when viewing edge-on
+ *   (degenerate plane collapse!), letting us gate false pinches.
+ * - `curls`: per-finger PIP flexion angle in degrees (180=straight, <105=curled).
+ * - `pinches3D`: palm-normalized 3D tip-to-thumb distances (no Z-collapse!).
+ */
+export function analyzeHand3D(lm) {
+  const palmScale = Math.max(1e-4, _dist3(lm[0], lm[9]));
+  const v1 = _sub3(lm[5], lm[0]);
+  const v2 = _sub3(lm[17], lm[0]);
+  const nVec = _cross(v1, v2);
+  const nLen = Math.max(1e-6, _len3(nVec));
+  const facing = Math.abs(nVec[2] / nLen);
+
+  return {
+    palmScale,
+    facing,
+    degenerate: facing < 0.28,
+    curls: {
+      index: _curlAngle(lm[5], lm[6], lm[8]),
+      middle: _curlAngle(lm[9], lm[10], lm[12]),
+      ring: _curlAngle(lm[13], lm[14], lm[16]),
+      pinky: _curlAngle(lm[17], lm[18], lm[20]),
+    },
+    pinches3D: {
+      index: _dist3(lm[4], lm[8]) / palmScale,
+      middle: _dist3(lm[4], lm[12]) / palmScale,
+      ring: _dist3(lm[4], lm[16]) / palmScale,
+    },
+  };
+}
+
+/**
+ * Evaluate finger pose in one of 4 selectable coordinate systems:
+ * - "rank_height": whichever tip (index/mid/ring) sits highest above the mean
+ *   of the other two by margin (ultra-robust, wrist-rotation switches moves!).
+ * - "chain_angle": angle between segments (index -> middle) and (middle -> thumb).
+ *   Rotation-invariant in 2D image plane, avoids raw tip-distance collapse.
+ * - "pinch": tip-to-thumb distance (3D palm-normalized when Z available, else 2D).
+ * - "curl_3d": 3D PIP flexion angle per finger (MediaPipe Hands).
+ */
+export function evaluateFingerCoords(mode, pts, opts = {}) {
+  // pts: { thumb, index, middle, ring } in normalized screen or world coords (y down).
+  const { thumb, index, middle, ring } = pts;
+  const scale = Math.max(1e-4, opts.scale || Math.hypot(index.x - middle.x, index.y - middle.y) || 0.15);
+
+  if (mode === "rank_height") {
+    const margin = opts.heightMargin ?? 0.38;
+    const avgIdx = (middle.y + ring.y) * 0.5;
+    const avgMid = (index.y + ring.y) * 0.5;
+    const avgRng = (index.y + middle.y) * 0.5;
+    // Lower y = higher on screen.
+    const scores = {
+      A: (avgIdx - index.y) / scale,
+      B: (avgMid - middle.y) / scale,
+      L: (avgRng - ring.y) / scale,
+    };
+    const sorted = Object.entries(scores).sort((a, b) => b[1] - a[1]);
+    const [topKey, topVal] = sorted[0];
+    const snr = topVal - sorted[1][1];
+    return {
+      mode,
+      scores,
+      active: {
+        A: topKey === "A" && topVal >= margin,
+        B: topKey === "B" && topVal >= margin,
+        L: topKey === "L" && topVal >= margin,
+      },
+      metric: { label: `${topKey} Δy`, value: topVal, margin: snr },
+      degenerate: snr < 0.08,
+    };
+  }
+
+  if (mode === "chain_angle") {
+    // Two-segment chain: index -> middle (v1) and middle -> thumb (v2)
+    const v1 = [middle.x - index.x, middle.y - index.y];
+    const v2 = [thumb.x - middle.x, thumb.y - middle.y];
+    const l1 = Math.hypot(v1[0], v1[1]);
+    const l2 = Math.hypot(v2[0], v2[1]);
+    const den = l1 * l2;
+    const deg = den < 1e-6 ? 0 : Math.acos(Math.max(-1, Math.min(1, (v1[0] * v2[0] + v1[1] * v2[1]) / den))) * (180 / Math.PI);
+    const degenerate = l1 / scale < 0.25 || l2 / scale < 0.25;
+    return {
+      mode,
+      angleDeg: deg,
+      active: {
+        A: !degenerate && deg < 65,
+        B: !degenerate && deg >= 65 && deg < 115,
+        L: !degenerate && deg >= 140,
+      },
+      metric: { label: "Chain ∠", value: deg, margin: Math.min(l1, l2) / scale },
+      degenerate,
+    };
+  }
+
+  if (mode === "curl_3d" && opts.hand3d) {
+    const h = opts.hand3d;
+    return {
+      mode,
+      curls: h.curls,
+      facing: h.facing,
+      active: {
+        A: !h.degenerate && h.curls.index < 110,
+        B: !h.degenerate && h.curls.middle < 110,
+        L: !h.degenerate && h.curls.ring < 110,
+      },
+      metric: { label: "Palm |n·z|", value: h.facing, margin: h.facing },
+      degenerate: h.degenerate,
+    };
+  }
+
+  // Default: "pinch" distance (3D palm-normalized if hand3d present, else 2D)
+  if (opts.hand3d) {
+    const p = opts.hand3d.pinches3D;
+    return {
+      mode: "pinch",
+      distances: p,
+      active: {
+        A: !opts.hand3d.degenerate && p.index < 0.42,
+        B: !opts.hand3d.degenerate && p.middle < 0.42,
+        L: !opts.hand3d.degenerate && p.ring < 0.42,
+      },
+      metric: { label: "Palm |n·z|", value: opts.hand3d.facing, margin: opts.hand3d.facing },
+      degenerate: opts.hand3d.degenerate,
+    };
+  }
+  const pxThresh = opts.pinchPx ?? 42;
+  const dA = Math.hypot(thumb.x - index.x, thumb.y - index.y);
+  const dB = Math.hypot(thumb.x - middle.x, thumb.y - middle.y);
+  const dL = Math.hypot(thumb.x - ring.x, thumb.y - ring.y);
+  return {
+    mode: "pinch",
+    distances: { A: dA, B: dB, L: dL },
+    active: { A: dA < pxThresh, B: dB < pxThresh, L: dL < pxThresh },
+    metric: { label: "Min dist", value: Math.min(dA, dB, dL), margin: Math.abs(dA - dB) },
+    degenerate: Math.abs(dA - dB) < 8 && (dA < pxThresh || dB < pxThresh),
+  };
+}
+
+/**
+ * Audit pose stability under 3D rotation + Gaussian landmark noise kernel.
+ * Returns survival rate (stability 0..1), flip rate, degeneracy rate, and
+ * approximate conditioning score κ_eff (higher = worse / closer to collapse).
+ */
+export function auditCoordinateSystem(mode, pts, { samples = 80, yawDeg = 22, pitchDeg = 18, noise = 0.025, scale = 1 } = {}) {
+  const base = evaluateFingerCoords(mode, pts, { scale });
+  const baseKey = base.active.A ? "A" : base.active.B ? "B" : base.active.L ? "L" : "NONE";
+
+  const rot3 = (p, ry, rx) => {
+    const x0 = p.x, y0 = p.y, z0 = p.z || 0;
+    const x1 = x0 * Math.cos(ry) + z0 * Math.sin(ry);
+    const z1 = -x0 * Math.sin(ry) + z0 * Math.cos(ry);
+    const y2 = y0 * Math.cos(rx) - z1 * Math.sin(rx);
+    const z2 = y0 * Math.sin(rx) + z1 * Math.cos(rx);
+    return { x: x1, y: y2, z: z2 };
+  };
+  const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) * 1.15;
+
+  let stable = 0, flipped = 0, degCount = 0;
+  let minMargin = Infinity, maxMargin = 0;
+  const cx = (pts.thumb.x + pts.index.x + pts.middle.x + pts.ring.x) * 0.25;
+  const cy = (pts.thumb.y + pts.index.y + pts.middle.y + pts.ring.y) * 0.25;
+
+  for (let i = 0; i < samples; i++) {
+    const ry = ((Math.random() * 2 - 1) * yawDeg * Math.PI) / 180;
+    const rx = ((Math.random() * 2 - 1) * pitchDeg * Math.PI) / 180;
+    const p2 = {};
+    for (const k of ["thumb", "index", "middle", "ring"]) {
+      const shifted = { x: pts[k].x - cx, y: pts[k].y - cy, z: (pts[k].z || 0) };
+      const r = rot3(shifted, ry, rx);
+      p2[k] = {
+        x: r.x + cx + gauss() * noise * scale,
+        y: r.y + cy + gauss() * noise * scale,
+        z: r.z + gauss() * noise * scale,
+      };
+    }
+    const res = evaluateFingerCoords(mode, p2, { scale });
+    const k = res.active.A ? "A" : res.active.B ? "B" : res.active.L ? "L" : "NONE";
+    if (res.degenerate) degCount++;
+    if (k === baseKey) stable++;
+    else flipped++;
+    const m = Math.abs(res.metric.margin || 0);
+    if (m < minMargin) minMargin = m;
+    if (m > maxMargin) maxMargin = m;
+  }
+
+  const stability = stable / samples;
+  const flipRate = flipped / samples;
+  const degeneracyRate = degCount / samples;
+  const condEff = minMargin < 1e-4 ? 99.9 : Math.min(99.9, maxMargin / minMargin);
+  return { mode, baseKey, stability, flipRate, degeneracyRate, condEff };
+}
