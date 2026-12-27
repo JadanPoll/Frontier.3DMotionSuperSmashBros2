@@ -184,6 +184,7 @@
         <span data-version-badge class="mono muted" style="font-size:10px;"></span>
         <button class="btn mode on" data-mode="fingers">🤏 Fingers</button>
         <button class="btn mode" data-mode="body">🧍 Body</button>
+        <button class="btn mode" data-mode="zones">🎯 Zones</button>
         <button class="btn mode" data-mode="jutsu">🔥 Jutsu</button>
       </div>
       <div class="row">
@@ -205,6 +206,7 @@
       </div>
 
       <div class="hud-tr">
+        <button id="zoneSrcBtn" class="hud-pill hidden" style="pointer-events:auto; cursor:pointer; color:var(--fg);">🤏 Hand</button>
         <span id="camChip" class="hud-pill muted">SIM</span>
         <span id="statChip" class="hud-pill muted">0 fires</span>
       </div>
@@ -324,7 +326,21 @@
       { id: "chidori",  name: "CHIDORI!",  seq: ["PEACE", "FIST", "ROCK"], glyphs: ["✌", "✊", "🤘"], move: "chidori" },
     ];
 
-    let appMode = "fingers"; // "fingers" | "body" | "jutsu"
+    const FLOOR_Y = 366;
+    const STAGE_ZONES = {
+      shield: { x1: 140, x2: 530, yTop: 336, yBot: 378 },
+      jab:    { cx: 500, cy: 256, r: 46 },
+      upper:  { x1: 140, x2: 530, yLine: 152 },
+    };
+    const zoneState = {
+      shield: { prox: 0, active: false, flash: 0 },
+      jab:    { prox: 0, active: false, flash: 0 },
+      upper:  { prox: 0, active: false, flash: 0 },
+      probes: [],
+    };
+
+    let appMode = "fingers"; // "fingers" | "body" | "zones" | "jutsu"
+    let zonesInput = "hands"; // "hands" | "body"
     let sfxOn = true, botMs = 220, combo = 0, comboTimer = null;
     let hitstop = 0, shake = 0;
     let camStream = null, camActive = false, mpHands = null, mpPose = null, mpDelegate = null;
@@ -540,13 +556,23 @@
       $("camChip").style.color = "";
     }
 
+    function needPoseForMode() {
+      return appMode === "body" || (appMode === "zones" && zonesInput === "body");
+    }
+
+    function updateModeHud() {
+      $("sealHud").classList.toggle("hidden", appMode !== "jutsu");
+      $("zoneSrcBtn").classList.toggle("hidden", appMode !== "zones");
+      $("zoneSrcBtn").textContent = zonesInput === "body" ? "🧍 Body" : "🤏 Hand";
+    }
+
     $("camBtn").onclick = async () => {
       if (camActive) { stopCamera(); return; }
       callout("STARTING CAMERA...", "#38bdf8", 80);
       const ok = await ensureCamera();
       if (!ok) return;
       try {
-        await ensureModel(appMode === "body");
+        await ensureModel(needPoseForMode());
         $("camChip").textContent = `${appMode.toUpperCase()} · ${mpDelegate}`;
         callout("LIVE! MOVE TO FIGHT!", "#22c55e", 65);
       } catch (err) {
@@ -555,23 +581,205 @@
       }
     };
 
+    $("zoneSrcBtn").onclick = async () => {
+      zonesInput = zonesInput === "hands" ? "body" : "hands";
+      zoneState.probes = [];
+      liveHandLm = null; liveBodyLm = null;
+      Object.values(latches).forEach((l) => l.reset());
+      updateModeHud();
+      telemetry.event("zones", "SRC", `input -> ${zonesInput}`);
+      if (camActive) {
+        try {
+          await ensureModel(needPoseForMode());
+          $("camChip").textContent = `ZONES · ${zonesInput.toUpperCase()}`;
+        } catch (err) {
+          telemetry.log("error", `zone src switch: ${err?.message || err}`);
+        }
+      }
+    };
+
     document.querySelectorAll(".btn.mode").forEach((b) => b.onclick = async () => {
       document.querySelectorAll(".btn.mode").forEach((x) => x.classList.remove("on"));
       b.classList.add("on");
+      const prev = appMode;
       appMode = b.dataset.mode;
+      if (appMode === "zones" && (prev === "body" || prev === "fingers")) {
+        zonesInput = prev === "body" ? "body" : "hands";
+      }
+      zoneState.probes = [];
       Object.values(latches).forEach((l) => l.reset());
       voteGate.reset(); sealChain.reset(); updateSealHud();
-      $("sealHud").classList.toggle("hidden", appMode !== "jutsu");
+      updateModeHud();
       telemetry.event(appMode, "MODE", `switched to ${appMode}`);
       if (camActive) {
         try {
-          await ensureModel(appMode === "body");
+          await ensureModel(needPoseForMode());
           $("camChip").textContent = `${appMode.toUpperCase()} · ${mpDelegate}`;
         } catch (err) {
           telemetry.log("error", `model switch: ${err?.message || err}`);
         }
       }
     });
+
+    // ---- Visibility-Gated Body Projection & World-Space Zones ----
+    function isLmVis(lm, minVis = 0.55) {
+      if (!lm) return false;
+      const v = lm.visibility ?? 1;
+      return v >= minVis && lm.x >= -0.05 && lm.x <= 1.05 && lm.y >= -0.05 && lm.y <= 0.96;
+    }
+
+    function mapZonePoint(lm) {
+      // Natural mirror across P1 playbox so fingertips/wrists reach Floor, Orb, and Ceiling effortlessly.
+      return [120 + (1 - lm.x) * 470, 74 + lm.y * 316];
+    }
+
+    function getBodyTransform(x, y, lm) {
+      const hasFullLegs = isLmVis(lm[25], 0.55) && isLmVis(lm[26], 0.55) && isLmVis(lm[27], 0.5) && isLmVis(lm[28], 0.5);
+      const lh = lm[23], rh = lm[24];
+      const ls = lm[11], rs = lm[12];
+      const hasHips = isLmVis(lh, 0.45) && isLmVis(rh, 0.45);
+      const ox = hasHips ? (lh.x + rh.x) * 0.5 : (ls.x + rs.x) * 0.5;
+      const oy = hasHips ? (lh.y + rh.y) * 0.5 : (ls.y + rs.y) * 0.5;
+      const sc = hasFullLegs ? 185 : 195;
+
+      // Compute lowest visible point so we can clamp cleanly above FLOOR_Y (never pierce stage!)
+      let maxRawY = oy;
+      for (const i of [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]) {
+        if (isLmVis(lm[i], 0.55) && lm[i].y > maxRawY) maxRawY = lm[i].y;
+      }
+      const anchorY = hasFullLegs ? (FLOOR_Y - (maxRawY - oy) * sc) : (FLOOR_Y - 12 - (maxRawY - oy) * sc);
+      const pt = (i) => [x + (ox - lm[i].x) * sc, anchorY + (lm[i].y - oy) * sc];
+      return { pt, hasFullLegs, seatedAnchorY: anchorY };
+    }
+
+    function drawStageZones() {
+      const z = STAGE_ZONES;
+      const s = zoneState;
+
+      // 1. Upper Jump / Special Arc (Ceiling)
+      ctx.save();
+      const upGlow = Math.max(s.upper.prox, s.upper.flash);
+      ctx.strokeStyle = s.upper.active || s.upper.flash > 0.2 ? "#c084fc" : `rgba(168,85,247,${0.32 + upGlow * 0.65})`;
+      ctx.lineWidth = 3 + upGlow * 5;
+      ctx.setLineDash([12, 8]);
+      ctx.beginPath(); ctx.moveTo(z.upper.x1, z.upper.yLine); ctx.lineTo(z.upper.x2, z.upper.yLine); ctx.stroke();
+      ctx.setLineDash([]);
+      if (upGlow > 0.08) {
+        const grad = ctx.createLinearGradient(0, z.upper.yLine - 36, 0, z.upper.yLine + 6);
+        grad.addColorStop(0, `rgba(168,85,247,${upGlow * 0.28})`);
+        grad.addColorStop(1, "rgba(168,85,247,0)");
+        ctx.fillStyle = grad;
+        ctx.fillRect(z.upper.x1, z.upper.yLine - 36, z.upper.x2 - z.upper.x1, 42);
+      }
+      ctx.font = "800 11px ui-monospace, monospace"; ctx.textAlign = "left";
+      ctx.fillStyle = `rgba(192,132,252,${0.65 + upGlow * 0.35})`;
+      ctx.fillText("▲ UP+B", z.upper.x1 + 6, z.upper.yLine - 8);
+      ctx.restore();
+
+      // 2. Ground Shield Bar (Touch Floor to Shield!)
+      ctx.save();
+      const shGlow = Math.max(s.shield.prox, s.shield.flash);
+      const barH = 12 + shGlow * 14;
+      ctx.fillStyle = s.shield.active ? "rgba(56,189,248,0.68)" : `rgba(56,189,248,${0.12 + shGlow * 0.42})`;
+      ctx.fillRect(z.shield.x1, FLOOR_Y - barH, z.shield.x2 - z.shield.x1, barH);
+      ctx.strokeStyle = s.shield.active ? "#e0f2fe" : `rgba(56,189,248,${0.45 + shGlow * 0.5})`;
+      ctx.lineWidth = 2 + shGlow * 2;
+      ctx.strokeRect(z.shield.x1, FLOOR_Y - barH, z.shield.x2 - z.shield.x1, barH);
+      ctx.font = "800 11px ui-monospace, monospace"; ctx.textAlign = "left";
+      ctx.fillStyle = s.shield.active ? "#e0f2fe" : `rgba(125,211,252,${0.7 + shGlow * 0.3})`;
+      ctx.fillText("▼ SHIELD", z.shield.x1 + 8, FLOOR_Y - barH - 6);
+      ctx.restore();
+
+      // 3. Strike Target Orb (Touch / Cross to Jab!)
+      ctx.save();
+      const jbGlow = Math.max(s.jab.prox, s.jab.flash);
+      const orbR = z.jab.r + s.jab.flash * 16 + s.jab.prox * 6;
+      ctx.beginPath(); ctx.arc(z.jab.cx, z.jab.cy, orbR, 0, Math.PI * 2);
+      ctx.fillStyle = s.jab.active || s.jab.flash > 0.2 ? "rgba(34,197,94,0.42)" : `rgba(34,197,94,${0.08 + jbGlow * 0.28})`;
+      ctx.fill();
+      ctx.strokeStyle = s.jab.active || s.jab.flash > 0.2 ? "#bbf7d0" : `rgba(74,222,128,${0.45 + jbGlow * 0.5})`;
+      ctx.lineWidth = 2.5 + jbGlow * 3;
+      ctx.stroke();
+      ctx.font = "800 12px ui-monospace, monospace"; ctx.textAlign = "center";
+      ctx.fillStyle = s.jab.active ? "#bbf7d0" : "#4ade80";
+      ctx.fillText("JAB", z.jab.cx, z.jab.cy + 4);
+      ctx.restore();
+
+      // 4. Probe cursor halos (exact touch points)
+      for (const [px, py] of s.probes) {
+        ctx.save();
+        ctx.beginPath(); ctx.arc(px, py, 12, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(255,255,255,0.85)"; ctx.lineWidth = 2; ctx.stroke();
+        ctx.beginPath(); ctx.arc(px, py, 4, 0, Math.PI * 2);
+        ctx.fillStyle = "#ffffff"; ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    function evaluateZones(probes, ms, now) {
+      zoneState.probes = probes;
+      if (!probes.length) {
+        zoneState.shield.prox = zoneState.jab.prox = zoneState.upper.prox = 0;
+        zoneState.shield.active = zoneState.jab.active = zoneState.upper.active = false;
+        return;
+      }
+      const z = STAGE_ZONES;
+
+      // Ground Shield: closest probe Y to floor line within playbox X
+      let minFloorDist = 999, inShield = false;
+      for (const [px, py] of probes) {
+        if (px >= z.shield.x1 - 24 && px <= z.shield.x2 + 24) {
+          const d = Math.max(0, z.shield.yTop - py);
+          if (d < minFloorDist) minFloorDist = d;
+          if (py >= z.shield.yTop && py <= z.shield.yBot + 36) inShield = true;
+        }
+      }
+      zoneState.shield.prox = Math.max(0, Math.min(1, 1 - minFloorDist / 90));
+      zoneState.shield.active = inShield;
+      const stL = latches.guard.update(inShield, !inShield && minFloorDist > 22, now);
+      if (stL === "fire") {
+        zoneState.shield.flash = 1;
+        triggerMove("guard", `zone:${zonesInput}:FLOOR`, Math.round(ms + 22));
+      } else if (stL === "held") {
+        state.p.shield = Math.max(state.p.shield, 12);
+      }
+
+      // Target Orb: closest probe distance to orb center
+      let minOrbDist = 999;
+      for (const [px, py] of probes) {
+        const d = Math.hypot(px - z.jab.cx, py - z.jab.cy);
+        if (d < minOrbDist) minOrbDist = d;
+      }
+      const inOrb = minOrbDist <= z.jab.r + 12;
+      zoneState.jab.prox = Math.max(0, Math.min(1, 1 - Math.max(0, minOrbDist - z.jab.r) / 110));
+      zoneState.jab.active = inOrb;
+      const stA = latches.jab.update(inOrb, minOrbDist > z.jab.r + 30, now);
+      if (stA === "fire") {
+        zoneState.jab.flash = 1;
+        triggerMove("jab", `zone:${zonesInput}:ORB`, Math.round(ms + 24));
+      } else if (stA === "held_blocked") {
+        telemetry.heldBlock(appMode, "jab");
+      }
+
+      // Upper Special Arc: highest probe Y crossing ceiling line
+      let minUpDist = 999, inUp = false;
+      for (const [px, py] of probes) {
+        if (px >= z.upper.x1 - 24 && px <= z.upper.x2 + 24) {
+          const d = Math.max(0, py - z.upper.yLine);
+          if (d < minUpDist) minUpDist = d;
+          if (py <= z.upper.yLine) inUp = true;
+        }
+      }
+      zoneState.upper.prox = Math.max(0, Math.min(1, 1 - minUpDist / 85));
+      zoneState.upper.active = inUp;
+      const stB = latches.upper.update(inUp, minUpDist > 26, now);
+      if (stB === "fire") {
+        zoneState.upper.flash = 1;
+        triggerMove("upper", `zone:${zonesInput}:CEIL`, Math.round(ms + 26));
+      } else if (stB === "held_blocked") {
+        telemetry.heldBlock(appMode, "upper");
+      }
+    }
 
     // ---- Rendering ----
     function drawAbstractSkeleton(x, y, col, shield) {
@@ -582,20 +790,31 @@
         ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 3; ctx.stroke();
       }
       if (liveBodyLm) {
-        const lh = liveBodyLm[23], rh = liveBodyLm[24];
-        const ox = (lh.x + rh.x) * 0.5, oy = (lh.y + rh.y) * 0.5, sc = 240;
-        const pt = (i) => [x + (ox - liveBodyLm[i].x) * sc, y - 70 + (liveBodyLm[i].y - oy) * sc];
-        ctx.strokeStyle = col; ctx.lineWidth = 7; ctx.lineCap = "round";
+        const { pt, hasFullLegs } = getBodyTransform(x, y, liveBodyLm);
+        ctx.strokeStyle = col; ctx.lineWidth = 6.5; ctx.lineCap = "round";
         for (const [a, b] of BODY_CONNECTIONS) {
+          if (!isLmVis(liveBodyLm[a], 0.55) || !isLmVis(liveBodyLm[b], 0.55)) continue;
           const [x1, y1] = pt(a), [x2, y2] = pt(b);
           ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
         }
-        const [nx, ny] = pt(0);
-        ctx.beginPath(); ctx.arc(nx, ny, 16, 0, Math.PI * 2); ctx.stroke();
+        if (isLmVis(liveBodyLm[0], 0.5)) {
+          const [nx, ny] = pt(0);
+          ctx.beginPath(); ctx.arc(nx, ny, 14, 0, Math.PI * 2); ctx.stroke();
+        }
+        // Subtle seated baseline glow when lower body is out of frame
+        if (!hasFullLegs) {
+          ctx.strokeStyle = "rgba(56,189,248,0.55)";
+          ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.ellipse(x, FLOOR_Y - 2, 40, 5, 0, 0, Math.PI * 2); ctx.stroke();
+        }
       } else if (liveHandLm) {
-        const w = liveHandLm[0], sc = 360;
-        const pt = (i) => [x + (w.x - liveHandLm[i].x) * sc, y - 15 + (liveHandLm[i].y - w.y) * sc];
-        ctx.strokeStyle = liveDegen ? "#ef4444" : col;
+        const pt = appMode === "zones"
+          ? (i) => mapZonePoint(liveHandLm[i])
+          : (i) => {
+              const w = liveHandLm[0], sc = 360;
+              return [x + (w.x - liveHandLm[i].x) * sc, y - 15 + (liveHandLm[i].y - w.y) * sc];
+            };
+        ctx.strokeStyle = liveDegen && appMode !== "zones" ? "#ef4444" : col;
         ctx.lineWidth = 5; ctx.lineCap = "round";
         for (const [a, b] of HAND_CONNECTIONS) {
           const [x1, y1] = pt(a), [x2, y2] = pt(b);
@@ -634,7 +853,7 @@
       if (!camActive || video.readyState < 2 || video.videoWidth === 0 || video.currentTime === lastVideoTime) return;
       lastVideoTime = video.currentTime;
       const tM = performance.now();
-      if (appMode === "body" && mpPose) {
+      if (needPoseForMode() && mpPose) {
         const res = mpPose.detectForVideo(video, tM);
         const ms = performance.now() - tM;
         const ok = !!(res.landmarks && res.landmarks[0]);
@@ -642,12 +861,21 @@
         if (ok) {
           liveBodyLm = bodyFilter.apply(res.landmarks[0], now);
           liveHandLm = null; liveDegen = false; lastSeenAt = now;
-          const canon = normalizeLandmarks(liveBodyLm, true, 0.45);
-          for (const id of ["upper", "jab", "guard"]) {
-            const s = computeSimilarity(canon, bodyTemplates[id], "upper_body", 0.45, 0.65).score;
-            const st = latches[id].update(s >= 0.84, s < 0.74, now);
-            if (st === "fire") triggerMove(id, `body:${id}`, Math.round(ms + 45));
-            else if (st === "held_blocked") telemetry.heldBlock(appMode, id);
+          if (appMode === "zones") {
+            const { pt } = getBodyTransform(state.p.x, state.p.y, liveBodyLm);
+            const probes = [];
+            for (const wi of [15, 16]) {
+              if (isLmVis(liveBodyLm[wi], 0.5)) probes.push(pt(wi));
+            }
+            evaluateZones(probes, ms, now);
+          } else {
+            const canon = normalizeLandmarks(liveBodyLm, true, 0.45);
+            for (const id of ["upper", "jab", "guard"]) {
+              const s = computeSimilarity(canon, bodyTemplates[id], "upper_body", 0.45, 0.65).score;
+              const st = latches[id].update(s >= 0.84, s < 0.74, now);
+              if (st === "fire") triggerMove(id, `body:${id}`, Math.round(ms + 45));
+              else if (st === "held_blocked") telemetry.heldBlock(appMode, id);
+            }
           }
         }
       } else if (mpHands) {
@@ -663,7 +891,11 @@
         telemetry.mpFrame(ms, ok, h3 ? h3.facing : null);
         if (!ok || !h3) return;
 
-        if (appMode === "jutsu") {
+        if (appMode === "zones") {
+          // Track index tip + palm center directly in stage world coordinates
+          const probes = [mapZonePoint(liveHandLm[8]), mapZonePoint(liveHandLm[9])];
+          evaluateZones(probes, ms, now);
+        } else if (appMode === "jutsu") {
           const g = voteGate.push(classifyFingerpose(h3).name);
           const fired = sealChain.push(g, now);
           updateSealHud();
@@ -713,9 +945,17 @@
 
         // Wii-U style Smash stage platform
         ctx.fillStyle = "#1e293b";
-        ctx.fillRect(110, 366, 860, 22);
+        ctx.fillRect(110, FLOOR_Y, 860, 22);
         ctx.fillStyle = "#38bdf8";
-        ctx.fillRect(110, 366, 860, 4);
+        ctx.fillRect(110, FLOOR_Y, 860, 4);
+
+        // World-space interactive zones (fade flashes smoothly)
+        if (appMode === "zones") {
+          zoneState.shield.flash *= 0.86;
+          zoneState.jab.flash *= 0.86;
+          zoneState.upper.flash *= 0.86;
+          drawStageZones();
+        }
 
         // Optional crisp PiP webcam corner
         if (camActive && $("pipToggle").checked && video.readyState >= 2 && video.videoWidth > 0) {
