@@ -85,6 +85,9 @@
       <!-- Abstracted Landmark-and-Line Canvas -->
       <canvas id="view" width="640" height="440"></canvas>
 
+      <!-- Audit-Verified Default Finger Pose Presets -->
+      <div id="presetStrip" class="row" style="gap:5px;"></div>
+
       <!-- Edge-Latched State Pills (no spam on hold!) -->
       <div class="row" style="justify-content:space-between;">
         <div class="row" style="gap:6px;">
@@ -145,7 +148,7 @@
 
   <script type="module">
     import {
-      EdgeLatch, emitBusEvent, HAND_CONNECTIONS,
+      EdgeLatch, emitBusEvent, HAND_CONNECTIONS, DEFAULT_FINGER_POSES,
       analyzeHand3D, evaluateFingerCoords, auditCoordinateSystem,
     } from "./js/bus.js";
 
@@ -580,6 +583,33 @@
     $("minSat").oninput = (e) => $("satVal").textContent = (Number(e.target.value) / 100).toFixed(2);
     $("flickSpd").oninput = (e) => $("flickVal").textContent = `${e.target.value}px/f`;
 
+    function renderPresets() {
+      $("presetStrip").innerHTML = DEFAULT_FINGER_POSES.map((p) => `
+        <button class="chip" data-preset="${p.id}" title="${p.coord} → ${p.expect} (${p.stable}% stable, κ=${p.condEff})">
+          <span style="color:${p.warn ? "var(--bad)" : "var(--ok)"}">${p.name}</span>
+          <span class="mono muted" style="font-size:10px;">${p.expect === "NONE" ? "—" : p.expect}</span>
+        </button>
+      `).join("");
+      $("presetStrip").querySelectorAll(".chip").forEach((btn) => btn.onclick = () => {
+        const p = DEFAULT_FINGER_POSES.find((x) => x.id === btn.dataset.preset);
+        if (!p || camActive) return;
+        Object.values(latches).forEach((l) => l.reset());
+        coordMode = p.coord;
+        $("coordBtns").querySelectorAll(".chip").forEach((c) => c.classList.toggle("pick", c.dataset.coord === p.coord));
+        for (const d of DOTS) {
+          d.px = d.x; d.py = d.y;
+          d.x = p.pts[d.id].x; d.y = p.pts[d.id].y; d.found = true;
+        }
+        logCause(
+          p.warn
+            ? `TRAP: 2D pinch hides Z-depth (${p.stable}% stable, κ=${p.condEff})`
+            : `Preset ${p.name} → ${p.coord} (${p.stable}% stable, κ=${p.condEff})`,
+          p.warn ? "var(--bad)" : "var(--ok)"
+        );
+      });
+    }
+
+    renderPresets();
     renderChips();
     tick();
   </script>

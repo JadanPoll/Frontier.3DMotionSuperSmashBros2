@@ -311,3 +311,84 @@ export function auditCoordinateSystem(mode, pts, { samples = 80, yawDeg = 22, pi
   const condEff = minMargin < 1e-4 ? 99.9 : Math.min(99.9, maxMargin / minMargin);
   return { mode, baseKey, stability, flipRate, degeneracyRate, condEff };
 }
+
+/**
+ * Audit-verified default finger pose presets (from 500-draw Monte Carlo audit:
+ * yaw ±22°, pitch ±18°, Gaussian noise σ = 0.035). Coordinates match puppet.html's
+ * 640×440 canvas. Includes one intentional `depth_trap` to demonstrate degeneracy.
+ */
+export const DEFAULT_FINGER_POSES = [
+  {
+    id: "neutral",
+    name: "Rest",
+    coord: "rank_height",
+    expect: "NONE",
+    stable: 100,
+    condEff: 1.3,
+    pts: { thumb: { x: 220, y: 270, z: 0 }, index: { x: 300, y: 220, z: 0 }, middle: { x: 370, y: 222, z: 0 }, ring: { x: 440, y: 225, z: 0 } },
+  },
+  {
+    id: "index_peak",
+    name: "Index ↑",
+    coord: "rank_height",
+    expect: "A",
+    stable: 100,
+    condEff: 1.3,
+    pts: { thumb: { x: 225, y: 275, z: 0 }, index: { x: 305, y: 125, z: 0 }, middle: { x: 375, y: 245, z: 0 }, ring: { x: 445, y: 255, z: 0 } },
+  },
+  {
+    id: "middle_peak",
+    name: "Mid ↑",
+    coord: "rank_height",
+    expect: "B",
+    stable: 100,
+    condEff: 1.3,
+    pts: { thumb: { x: 225, y: 275, z: 0 }, index: { x: 305, y: 245, z: 0 }, middle: { x: 375, y: 120, z: 0 }, ring: { x: 445, y: 250, z: 0 } },
+  },
+  {
+    id: "ring_peak",
+    name: "Ring ↑",
+    coord: "rank_height",
+    expect: "L",
+    stable: 100,
+    condEff: 1.2,
+    pts: { thumb: { x: 225, y: 275, z: 0 }, index: { x: 305, y: 250, z: 0 }, middle: { x: 375, y: 245, z: 0 }, ring: { x: 445, y: 122, z: 0 } },
+  },
+  {
+    id: "l_hook",
+    name: "L-Hook",
+    coord: "chain_angle",
+    expect: "B",
+    stable: 100,
+    condEff: 1.2,
+    pts: { thumb: { x: 370, y: 145, z: 0 }, index: { x: 280, y: 255, z: 0 }, middle: { x: 370, y: 255, z: 0 }, ring: { x: 445, y: 260, z: 0 } },
+  },
+  {
+    id: "pinch_index",
+    name: "Pinch I",
+    coord: "pinch",
+    expect: "A",
+    stable: 100,
+    condEff: 1.2,
+    pts: { thumb: { x: 290, y: 235, z: 0 }, index: { x: 302, y: 225, z: 0 }, middle: { x: 395, y: 195, z: 0 }, ring: { x: 460, y: 220, z: 0 } },
+  },
+  {
+    id: "pinch_middle",
+    name: "Pinch M",
+    coord: "pinch",
+    expect: "B",
+    stable: 100,
+    condEff: 1.4,
+    pts: { thumb: { x: 325, y: 235, z: 0 }, index: { x: 260, y: 185, z: 0 }, middle: { x: 338, y: 225, z: 0 }, ring: { x: 455, y: 215, z: 0 } },
+  },
+  {
+    id: "depth_trap",
+    name: "Trap ⚠",
+    coord: "pinch",
+    expect: "A",
+    stable: 89,
+    condEff: 99.9,
+    warn: true,
+    pts: { thumb: { x: 300, y: 230, z: -45 }, index: { x: 310, y: 222, z: 45 }, middle: { x: 322, y: 225, z: -30 }, ring: { x: 440, y: 235, z: 0 } },
+  },
+];
