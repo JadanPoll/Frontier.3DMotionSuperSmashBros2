@@ -353,13 +353,19 @@
       spread: 0,          // centroid spread / palmScale
       normal: "FRONT",    // "FRONT" | "BACK" | "EDGE"
     };
+    const pairState = {
+      active: false,
+      dist: 0,
+      dot: 0,
+      rel: "NONE",        // "CROSS" | "OPPOSED" | "PARALLEL" | "CLASP" | "APART" | "NONE"
+    };
 
     let appMode = "fingers"; // "fingers" | "body" | "zones" | "jutsu"
     let zonesInput = "hands"; // "hands" | "body"
     let sfxOn = true, botMs = 220, combo = 0, comboTimer = null;
     let hitstop = 0, shake = 0;
     let camStream = null, camActive = false, mpHands = null, mpPose = null, mpDelegate = null;
-    let liveHandLm = null, liveBodyLm = null, liveDegen = false, lastSeenAt = 0;
+    let liveHandLm = null, liveHandsLm = [], liveBodyLm = null, liveDegen = false, lastSeenAt = 0;
     let lastVideoTime = -1;
     const bodyFilter = new PoseOneEuroFilter(1.4, 0.08);
     const voteGate = new VoteGate(3, 2);
@@ -547,7 +553,7 @@
       const opts = (delegate) => ({
         baseOptions: { modelAssetPath: modelUrl, delegate },
         runningMode: "VIDEO",
-        ...(needPose ? { numPoses: 1 } : { numHands: 1 }),
+        ...(needPose ? { numPoses: 1 } : { numHands: 2 }),
       });
       let inst;
       try {
@@ -820,6 +826,61 @@
       }
     }
 
+    const pairLatch = new EdgeLatch("pair_jutsu", { mode: "tap", cooldownMs: 520 });
+
+    function handDirVec(lm) {
+      const f4 = [8, 12, 16, 20];
+      let cx = 0, cy = 0;
+      for (const i of f4) { cx += lm[i].x; cy += lm[i].y; }
+      cx /= 4; cy /= 4;
+      const dx = -(cx - lm[0].x), dy = cy - lm[0].y;
+      const m = Math.hypot(dx, dy) || 1;
+      return [dx / m, dy / m];
+    }
+
+    // ---- Two-Hand Relational Invariants (multiplies seal space & resists motion blur!) ----
+    function evaluateTwoHandInvariants(hands, ms, now) {
+      if (!hands || hands.length < 2) {
+        pairState.active = false;
+        pairState.rel = "NONE";
+        pairLatch.update(false, true, now);
+        return;
+      }
+      const h0 = hands[0], h1 = hands[1];
+      const sc0 = Math.max(0.05, Math.hypot(h0[9].x - h0[0].x, h0[9].y - h0[0].y));
+      const sc1 = Math.max(0.05, Math.hypot(h1[9].x - h1[0].x, h1[9].y - h1[0].y));
+      const avgSc = (sc0 + sc1) * 0.5;
+      const dist = Math.hypot(h0[9].x - h1[9].x, h0[9].y - h1[9].y) / avgSc;
+      const [dx0, dy0] = handDirVec(h0);
+      const [dx1, dy1] = handDirVec(h1);
+      const dot = dx0 * dx1 + dy0 * dy1;
+
+      let rel = "APART";
+      if (Math.abs(dot) < 0.42 && dist < 2.35) rel = "CROSS";
+      else if (dot < -0.68 && dist < 2.5) rel = "OPPOSED";
+      else if (dot > 0.72 && dist < 2.5) rel = "PARALLEL";
+      else if (dist < 1.35) rel = "CLASP";
+
+      pairState.active = true;
+      pairState.dist = dist;
+      pairState.dot = dot;
+      pairState.rel = rel;
+
+      if (appMode === "jutsu") {
+        const isTrigger = rel === "CROSS" || rel === "OPPOSED" || rel === "CLASP";
+        const st = pairLatch.update(isTrigger, rel === "APART", now);
+        if (st === "fire") {
+          if (rel === "CROSS") {
+            triggerMove("chidori", "2hand:CROSS", Math.round(ms + 30));
+            callout("CROSS SEAL · CHIDORI!", "#38bdf8", 65);
+          } else {
+            triggerMove("fireball", `2hand:${rel}`, Math.round(ms + 30));
+            callout(`${rel} SEAL · FIREBALL!`, "#f97316", 65);
+          }
+        }
+      }
+    }
+
     // ---- Palm Compass Invariant (Direction + Centroid Cohesion + Palm Normal) ----
     function evaluateHandCompass(lm, h3, ms, now) {
       const w = lm[0];
@@ -995,6 +1056,58 @@
             ctx.strokeStyle = "#f59e0b"; ctx.lineWidth = 2; ctx.stroke();
           }
         });
+        // Two-hand Energy Bridge & live relational seal badge!
+        if (liveHandsLm.length >= 2 && (appMode === "jutsu" || appMode === "fingers")) {
+          const h2 = liveHandsLm[1];
+          const p9a = liveHandLm[9];
+          const sc2 = blowUp ? 420 : 320;
+          const cy2 = blowUp ? y - 122 : y - 48;
+          // Mirror 2nd hand relative to primary hand's palm so real-life spacing matches visually
+          const pt2 = (i) => [
+            x + (p9a.x - h2[i].x) * sc2,
+            cy2 + (h2[i].y - p9a.y) * sc2,
+          ];
+          const [p1x, p1y] = pt(9);
+          const [p2x, p2y] = pt2(9);
+          const relCol = pairState.rel === "CROSS" ? "#38bdf8"
+            : pairState.rel === "CLASP" || pairState.rel === "OPPOSED" ? "#f97316"
+            : pairState.rel === "PARALLEL" ? "#4ade80" : "#64748b";
+
+          ctx.save();
+          // Energy bridge between palms
+          ctx.strokeStyle = relCol;
+          ctx.lineWidth = pairState.rel === "APART" ? 2 : 5;
+          if (pairState.rel === "APART") ctx.setLineDash([8, 6]);
+          ctx.beginPath(); ctx.moveTo(p1x, p1y); ctx.lineTo(p2x, p2y); ctx.stroke();
+          ctx.setLineDash([]);
+
+          // 2nd hand skeleton (distinct cool slate/indigo tint)
+          ctx.strokeStyle = relCol; ctx.lineWidth = blowUp ? 6 : 4; ctx.lineCap = "round";
+          for (const [a, b] of HAND_CONNECTIONS) {
+            const [x1, y1] = pt2(a), [x2, y2] = pt2(b);
+            ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+          }
+          HAND_TIPS.forEach((tip) => {
+            const [tx, ty] = pt2(tip);
+            ctx.beginPath(); ctx.arc(tx, ty, blowUp ? 7.5 : 5.5, 0, Math.PI * 2);
+            ctx.fillStyle = relCol; ctx.fill();
+          });
+
+          // Inter-hand invariant badge right on the bridge midpoint
+          const mx = (p1x + p2x) * 0.5, my = (p1y + p2y) * 0.5;
+          const rGlyph = pairState.rel === "CROSS" ? "⊥ CROSS"
+            : pairState.rel === "OPPOSED" ? "↔ OPPOSED"
+            : pairState.rel === "PARALLEL" ? "‖ PARALLEL"
+            : pairState.rel === "CLASP" ? "✦ CLASP" : "APART";
+          ctx.font = "800 12px ui-monospace, monospace"; ctx.textAlign = "center";
+          ctx.fillStyle = "rgba(8,13,24,0.88)";
+          ctx.fillRect(mx - 58, my - 13, 116, 22);
+          ctx.strokeStyle = relCol; ctx.lineWidth = 1.5;
+          ctx.strokeRect(mx - 58, my - 13, 116, 22);
+          ctx.fillStyle = relCol;
+          ctx.fillText(rGlyph, mx, my + 2);
+          ctx.restore();
+        }
       }
       ctx.restore();
     }
@@ -1050,18 +1163,25 @@
       } else if (mpHands) {
         const res = mpHands.detectForVideo(video, tM);
         const ms = performance.now() - tM;
-        const ok = !!(res.landmarks && res.landmarks[0]);
+        const hands = res.landmarks || [];
+        const ok = !!hands[0];
         let h3 = null;
         if (ok) {
-          liveHandLm = res.landmarks[0]; liveBodyLm = null; lastSeenAt = now;
+          liveHandsLm = hands;
+          liveHandLm = hands[0]; liveBodyLm = null; lastSeenAt = now;
           h3 = analyzeHand3D(liveHandLm);
           liveDegen = h3.degenerate;
+        } else {
+          liveHandsLm = [];
+          pairState.active = false;
+          pairState.rel = "NONE";
         }
         telemetry.mpFrame(ms, ok, h3 ? h3.facing : null);
         if (!ok || !h3) return;
 
-        // Always update Palm Compass metrics for blown-up HUD & cohesion feedback
+        // Always update Palm Compass & 2-hand relational invariants
         evaluateHandCompass(liveHandLm, h3, ms, now);
+        evaluateTwoHandInvariants(hands, ms, now);
 
         if (appMode === "zones") {
           // Track index tip + palm center directly in stage world coordinates
