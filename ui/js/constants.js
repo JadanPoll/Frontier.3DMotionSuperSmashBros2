@@ -32,6 +32,8 @@ export const MOVES = {
   jump:     { id: "jump",     name: "JUMP ★",    dmg: 0,  kb: 0,  color: "#fde047", ms: 28, jump: true,  pad: "padB" },
   walk_r:   { id: "walk_r",   name: "WALK →",    dmg: 0,  kb: 0,  color: "#34d399", ms: 24, walkDir: 1,  pad: "padA" },
   walk_l:   { id: "walk_l",   name: "WALK ←",    dmg: 0,  kb: 0,  color: "#34d399", ms: 24, walkDir: -1, pad: "padA" },
+  dash_r:   { id: "dash_r",   name: "DASH →",    dmg: 0,  kb: 0,  color: "#fde047", ms: 22, dashDir: 1,  pad: "padS" },
+  dash_l:   { id: "dash_l",   name: "DASH ←",    dmg: 0,  kb: 0,  color: "#fde047", ms: 22, dashDir: -1, pad: "padS" },
   grab:     { id: "grab",     name: "GRAB (Z)",  dmg: 13, kb: 10, color: "#2dd4bf", ms: 50, pad: "padZ" },
   fsmash:   { id: "fsmash",   name: "F-SMASH",   dmg: 22, kb: 15, color: "#f59e0b", ms: 62, pad: "padS" },
   fireball: { id: "fireball", name: "FIREBALL!", dmg: 26, kb: 16, color: "#f97316", ms: 70, proj: "🔥", pad: "padF" },

@@ -364,4 +364,45 @@ test("Flat extended SNAKE paddle (thumb parallel, high JAW/EXT like photo-2) sta
   assert.equal(ev.boxState.shape, "SNAKE", `Flat extended SNAKE became ${ev.boxState.shape} (jaw=${ev.boxState.jawGap.toFixed(2)}, tAng=${ev.boxState.tAng.toFixed(1)}°)`);
 });
 
+test("FIST roll rebound debounce blocks rapid opposite-direction return roll (<420ms)", () => {
+  const ev = new MotionEvaluator();
+  const fired = [];
+  let now = 0;
+  const pushRot = (rotDeg, dt = 20) => {
+    now += dt;
+    const lm = buildArticulatedHand({ ...NAMED_POSES.fist, rot: rotDeg * (Math.PI / 180), wx: 0.50, wy: 0.48 });
+    const r = ev.evaluateHands([lm], { appMode: "boxing", coordMode: "compass", tier: "standard", aspect: 1, now });
+    for (const m of r.moves) fired.push(m.id);
+  };
+  for (let i = 0; i < 4; i++) pushRot(0);
+  pushRot(35);
+  pushRot(40);
+  // Rapid wrist return ONLY 100ms later -> must NOT fire roll_b!
+  for (let i = 0; i < 3; i++) pushRot(40, 20);
+  pushRot(5, 20);
+  pushRot(0, 20);
+  assert.equal(fired.length, 1, `Expected single roll with rapid opposite return debounced, got [${fired}]`);
+});
+
+test("Ground-tap jiggle (full tier) fires WALK (pinch) and DASH (open starfish)", () => {
+  const ev = new MotionEvaluator();
+  const fired = [];
+  let now = 0;
+  const step = (pose, wy) => {
+    now += 20;
+    const lm = buildArticulatedHand({ ...pose, wx: 0.50, wy });
+    const r = ev.evaluateHands([lm], { appMode: "boxing", coordMode: "compass", tier: "full", aspect: 1, now });
+    for (const m of r.moves) fired.push(m.id);
+  };
+  // Pinch tap down into ground (wy=0.68 -> tips dip >= 0.72) -> WALK
+  step(NAMED_POSES.fish, 0.50);
+  step(NAMED_POSES.fish, 0.78);
+  step(NAMED_POSES.fish, 0.50);
+  // Open starfish tap down into ground -> DASH
+  step({ ...NAMED_POSES.spread, rot: Math.PI }, 0.36);
+  step({ ...NAMED_POSES.spread, rot: Math.PI }, 0.62);
+  assert.ok(fired.some((m) => m === "walk_r" || m === "walk_l"), `Expected walk on pinch ground tap in [${fired}]`);
+  assert.ok(fired.some((m) => m === "dash_r" || m === "dash_l"), `Expected dash on open ground tap in [${fired}]`);
+});
+
 console.log(`\nRan ${passed} JS replay tests — ALL OK (clips available: ${Object.keys(REPLAY_CLIPS).length})`);

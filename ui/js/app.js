@@ -116,6 +116,13 @@ function triggerMove(id, src = "tap", latencyOverride = null, customCallout = nu
     state.p.timer = 14;
     return;
   }
+  if (m.dashDir) {
+    sfx.play("chidori");
+    state.p.vx = m.dashDir * 19;
+    spawnSparks(state.p.x, FLOOR_Y - 6, "#fde047", 10);
+    callout(customCallout || m.name, m.color, 30);
+    return;
+  }
   if (m.id === "upper" && state.p.y >= FLOOR_Y - 6) state.p.vy = -13;
   if (m.id === "downb" && state.p.y < FLOOR_Y - 6) state.p.vy = 16;
   if (m.proj) {
@@ -337,7 +344,7 @@ function renderStage(now) {
   // Callout
   if (state.cTimer > 0) {
     ctx.font = "900 30px system-ui,sans-serif"; ctx.textAlign = "center"; ctx.fillStyle = state.cColor;
-    ctx.fillText(state.callout, canvas.width / 2, 130);
+    ctx.fillText(state.callout, canvas.width / 2, 160);
   }
   ctx.restore();
 }

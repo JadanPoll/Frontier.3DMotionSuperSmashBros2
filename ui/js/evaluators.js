@@ -412,15 +412,43 @@ export class MotionEvaluator {
       if (sign !== 0) this.boxState.prevStrideSign = sign;
     }
 
-    // Standard + Full tier: FIST Rotational Flick -> Roll Forward / Roll Backward!
+    // Full tier: Ground-Tap Jiggle (hand dipping into bottom ground zone) -> Walk (pinch) / Dash (open)!
+    // Keeps intended down-attacks in the AIR completely separated from ground walk/dash taps.
+    const tipMaxY = Math.max(lm[8].y, lm[12].y, lm[16].y, lm[20].y);
+    const inGround = tipMaxY >= 0.72;
+    const wasInGround = !!this.boxState.inGround;
+    this.boxState.inGround = inGround;
+    if (tier === "full" && inGround && !wasInGround) {
+      this.boxState.lastGroundTapAt = now;
+      const isOpenTap = topSpread >= 0.45 && ext >= 1.65;
+      const facingRight = (this.compassState.dx >= -0.10);
+      const mv = isOpenTap
+        ? (facingRight ? "dash_r" : "dash_l")
+        : (facingRight ? "walk_r" : "walk_l");
+      this.boxState.lastMove = MOVES[mv].name;
+      out.moves.push({ id: mv, src: `box:GTAP_${mv.toUpperCase()}`, latencyMs: Math.round(ms + 18) });
+      return;
+    }
+    const groundTapSuppress = tier === "full" && (now - (this.boxState.lastGroundTapAt ?? -Infinity)) < 260;
+
+    // Standard + Full tier: FIST Rotational Flick -> Roll Forward / Roll Backward
+    // Includes 420ms opposite-direction rebound debounce so returning the wrist never double-rolls!
     if (activeShape === "FIST") {
       if (tier !== "compact") {
-        const stRF = this.boxLatches.roll_f.update(dAng > 0.22, Math.abs(dAng) < 0.08, now);
-        const stRB = this.boxLatches.roll_b.update(dAng < -0.22, Math.abs(dAng) < 0.08, now);
+        const lastDir = this.boxState.lastRollDir ?? 0;
+        const sinceRoll = now - (this.boxState.lastRollAt ?? -Infinity);
+        const allowF = !(lastDir === -1 && sinceRoll < 420);
+        const allowB = !(lastDir === 1 && sinceRoll < 420);
+        const stRF = this.boxLatches.roll_f.update(dAng > 0.22 && allowF, Math.abs(dAng) < 0.08, now);
+        const stRB = this.boxLatches.roll_b.update(dAng < -0.22 && allowB, Math.abs(dAng) < 0.08, now);
         if (stRF === "fire") {
+          this.boxState.lastRollDir = 1;
+          this.boxState.lastRollAt = now;
           this.boxState.lastMove = "ROLL →";
           out.moves.push({ id: "roll_f", src: "box:FIST_ROLL_F", latencyMs: Math.round(ms + 22) });
         } else if (stRB === "fire") {
+          this.boxState.lastRollDir = -1;
+          this.boxState.lastRollAt = now;
           this.boxState.lastMove = "ROLL ←";
           out.moves.push({ id: "roll_b", src: "box:FIST_ROLL_B", latencyMs: Math.round(ms + 22) });
         }
@@ -434,8 +462,8 @@ export class MotionEvaluator {
       return;
     }
 
-    // Full tier: Open-palm STARFISH -> JUMP!
-    if (activeShape === "STARFISH") {
+    // Full tier: Open-palm STARFISH -> JUMP! (in air only, not while tapping ground)
+    if (activeShape === "STARFISH" && !groundTapSuppress) {
       const stJ = this.boxLatches.jump.update(true, false, now);
       if (stJ === "fire") {
         this.boxState.lastMove = "JUMP ★";
@@ -446,7 +474,7 @@ export class MotionEvaluator {
       this.boxLatches.jump.update(false, true, now);
     }
 
-    const stZ = this.boxLatches.z.update(activeShape === "FISH", jawGap > 0.40, now);
+    const stZ = this.boxLatches.z.update(activeShape === "FISH" && !groundTapSuppress, jawGap > 0.40, now);
     if (stZ === "fire") {
       this.boxState.lastSpecialAt = now;
       this.boxState.lastMove = "GRAB (Z)";
@@ -454,7 +482,7 @@ export class MotionEvaluator {
       return;
     }
 
-    const stB = this.boxLatches.b.update(activeShape === "TEETH", jawGap < 0.66, now);
+    const stB = this.boxLatches.b.update(activeShape === "TEETH" && !(groundTapSuppress && this.compassState.dir === "DOWN"), jawGap < 0.66, now);
     if (stB === "fire") {
       this.boxState.lastSpecialAt = now;
       const mv = this.compassState.dir === "UP" ? "upper"
@@ -473,7 +501,8 @@ export class MotionEvaluator {
       return;
     }
 
-    const stA = this.boxLatches.a.update(isSnake, !isSnake, now);
+    const isSnakeDownBlocked = groundTapSuppress && this.compassState.dir === "DOWN";
+    const stA = this.boxLatches.a.update(isSnake && !isSnakeDownBlocked, !isSnake, now);
     if (stA === "fire") {
       const mv = this.compassState.dir === "UP" ? "utilt"
         : this.compassState.dir === "DOWN" ? "dtilt"
