@@ -33,15 +33,6 @@ const pushWin = (st, v) => {
   }
   st.n++;
 };
-const fmtWin = (st) =>
-  st && st.n
-    ? {
-        n: st.n,
-        ema: Number(st.ema.toFixed(2)),
-        min: Number(st.min.toFixed(1)),
-        max: Number(st.max.toFixed(1)),
-      }
-    : null;
 
 function curVersion() {
   return (typeof window !== "undefined" && window.SMASH_VERSION) || "3.6.0";
@@ -257,43 +248,49 @@ class TelemetryStore {
 
   report(extra = {}) {
     this._flush();
-    return JSON.stringify(
-      {
-        version: curVersion(),
-        url: location.href,
-        viewport: `${window.innerWidth}x${window.innerHeight}`,
-        ...extra,
-        telemetry: {
-          sessions: this.data.sessions,
-          prevSummary: this.data.prevSummary,
-          updatedAt: this.data.updatedAt,
-          totalTicks: this.data.totalTicks,
-          totalFires: this.totalFires(),
-          bestHitMs: this.data.bestHitMs,
-          degenFrames: this.data.degenFrames,
-          degenRate: this.data.totalTicks ? Number((this.data.degenFrames / this.data.totalTicks).toFixed(3)) : 0,
-          mp: {
-            frames: this.data.mpFrames,
-            detections: this.data.mpDetections,
-            noHandFrames: this.data.noHandFrames,
-            detectRate: this.data.mpFrames ? Number((this.data.mpDetections / this.data.mpFrames).toFixed(2)) : null,
-            mpMs: fmtWin(this.data.mpMs),
-            palmFacing: fmtWin(this.data.facing),
-          },
-          trackMs: fmtWin(this.data.trackMs),
-          triggers: this.data.triggers,
-          heldBlocked: this.data.heldBlocked,
-          byMode: this.data.byMode,
-          bySource: this.data.bySource,
-          recentEvents: this.data.events,
-        },
-        errors: this.data.errors,
-        lastError: this.data.lastError,
-        recentLogs: this.data.logs,
-      },
-      null,
-      2
+    const d = this.data;
+    const fmtW = (st) => (st && st.n ? `${st.ema.toFixed(1)}[${st.min.toFixed(0)}..${st.max.toFixed(0)}]` : "-");
+    const fmtMap = (obj) =>
+      Object.entries(obj || {})
+        .sort((a, b) => b[1] - a[1])
+        .map(([k, v]) => `${k}=${v}`)
+        .join(" ") || "-";
+    const shortTag = (s) =>
+      String(s)
+        .replace(/^fingers$/, "f").replace(/^body$/, "b").replace(/^zones$/, "z").replace(/^jutsu$/, "j")
+        .replaceAll("compass:", "c:").replaceAll("zone:", "z:").replaceAll("radial:", "r:")
+        .replaceAll(" · ", "/");
+
+    const dr = d.totalTicks ? ((d.degenFrames / d.totalTicks) * 100).toFixed(1) : "0";
+    const detR = d.mpFrames ? Math.round((d.mpDetections / d.mpFrames) * 100) : 0;
+    const lines = [
+      `SMASH v${curVersion()} | vp=${window.innerWidth}x${window.innerHeight} m=${extra.appMode || "-"} cm=${extra.coordMode || "-"} cam=${extra.camActive ? 1 : 0}/${extra.mpDelegate || "-"} ses=${d.sessions} t=${d.totalTicks} f=${this.totalFires()} best=${d.bestHitMs ?? "-"}ms dg=${d.degenFrames}(${dr}%) err=${d.errors}`,
+    ];
+    if (d.prevSummary) {
+      const p = d.prevSummary;
+      lines.push(`PREV: v${p.version} s=${p.sessions} t=${p.ticks} f=${p.fires} dg=${p.degenRate} ms=${p.avgMpMs ?? "-"}`);
+    }
+    lines.push(
+      `MP: n=${d.mpFrames} det=${d.mpDetections}(${detR}%) miss=${d.noHandFrames} ms=${fmtW(d.mpMs)} fac=${fmtW(d.facing)} trk=${fmtW(d.trackMs)}`,
+      `TRIG: ${fmtMap(d.triggers)}`,
+      `HELD: ${fmtMap(d.heldBlocked)}`,
+      `MODE(fr/f/dg/hb): ${Object.entries(d.byMode).map(([k, v]) => `${shortTag(k)}:${v.frames}/${v.fires}/${v.degen}/${v.heldBlocked}`).join(" ") || "-"}`,
+      `SRC: ${fmtMap(d.bySource)}`
     );
+    if (d.events.length) {
+      let prevT = d.events[0].t;
+      const evs = d.events.map((e, i) => {
+        const ts = i === 0 ? `@${e.t}` : `+${Math.max(0, e.t - prevT)}`;
+        prevT = e.t;
+        return `${ts}:${shortTag(e.mode)}:${shortTag(e.detail)}`;
+      });
+      lines.push(`EVT(Δms): ${evs.join(" ")}`);
+    }
+    if (d.lastError) lines.push(`ERR: ${d.lastError}`);
+    if (d.logs.length) {
+      lines.push(`LOG: ${d.logs.map((l) => `${l.level[0]}:${l.msg}${l.count > 1 ? `×${l.count}` : ""}`).join("; ")}`);
+    }
+    return lines.join("\n");
   }
 }
 
