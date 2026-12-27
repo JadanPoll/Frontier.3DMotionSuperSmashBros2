@@ -27,6 +27,35 @@ export function handDirVec(lm) {
   return [dx / m, dy / m];
 }
 
+/**
+ * Deterministically maps detected hands to Player 1 (left) and Player 2 (right).
+ *
+ * On a mirrored front-facing selfie camera (facingMode: "user"), MediaPipe labels
+ * the user's physical RIGHT hand as "Left" and physical LEFT hand as "Right".
+ * - 2+ hands: sorted by mirrored X so leftmost = P1, rightmost = P2.
+ * - 1 hand (user's physical RIGHT): user takes the place of P2 (p1 = null, p2 = hand).
+ * - 1 hand (user's physical LEFT): 1-player mode (p1 = hand, p2 = null).
+ */
+export function assignPlayerHands(hands, handednesses = []) {
+  if (!hands || hands.length === 0) {
+    return { p1: null, p2: null, autoTwoP: false, modeLabel: "1P" };
+  }
+  if (hands.length >= 2) {
+    const sorted = [...hands].sort((a, b) => (1 - a[0].x) - (1 - b[0].x));
+    return { p1: sorted[0], p2: sorted[1], autoTwoP: true, modeLabel: "2P" };
+  }
+  const h = hands[0];
+  const cat = handednesses?.[0]?.[0]?.categoryName || handednesses?.[0]?.categoryName || null;
+  let isUserRightHand;
+  if (cat === "Left") isUserRightHand = true;        // selfie-mirrored right hand
+  else if (cat === "Right") isUserRightHand = false; // selfie-mirrored left hand
+  else isUserRightHand = (1 - h[0].x) > 0.52;        // fallback: mirrored screen right half
+  if (isUserRightHand) {
+    return { p1: null, p2: h, autoTwoP: true, modeLabel: "P2" };
+  }
+  return { p1: h, p2: null, autoTwoP: false, modeLabel: "1P" };
+}
+
 export class MotionEvaluator {
   constructor() {
     this.bodyTemplates = buildBodyTemplates();

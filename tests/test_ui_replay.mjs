@@ -7,7 +7,8 @@
  * Run: node tests/test_ui_replay.mjs
  */
 import assert from "node:assert/strict";
-import { MotionEvaluator } from "../ui/js/evaluators.js";
+import { readFileSync } from "node:fs";
+import { MotionEvaluator, assignPlayerHands } from "../ui/js/evaluators.js";
 import { VirtualHandPlayer, REPLAY_CLIPS } from "../ui/js/virtual-hands.js";
 import { auditCoordinateSystem, DEFAULT_FINGER_POSES } from "../ui/js/bus.js";
 import { SpeculativeCoordinator } from "../ui/js/engine.js";
@@ -444,6 +445,53 @@ test("Two independent evaluators drive P1 and P2 simultaneously with zero cross-
   assert.equal(p2.boxState.shape, "TEETH");
   assert.equal(p1Moves.length, 0, `Expected P1 holding FIST to fire 0 moves, got [${p1Moves}]`);
   assert.ok(p2Moves.length >= 1, `Expected P2 TEETH to fire a B special, got [${p2Moves}]`);
+});
+
+test("assignPlayerHands auto-detects 1P (left), P2 solo (right), and 2P (both)", () => {
+  const hLeft = [{ x: 0.72, y: 0.5 }];  // mirrored X = 0.28 (left side of selfie)
+  const hRight = [{ x: 0.28, y: 0.5 }]; // mirrored X = 0.72 (right side of selfie)
+
+  // Empty
+  assert.deepEqual(assignPlayerHands([], []), { p1: null, p2: null, autoTwoP: false, modeLabel: "1P" });
+
+  // Both hands -> sorted by mirrored X: left = P1, right = P2
+  const both = assignPlayerHands([hRight, hLeft], []);
+  assert.equal(both.p1, hLeft);
+  assert.equal(both.p2, hRight);
+  assert.equal(both.autoTwoP, true);
+  assert.equal(both.modeLabel, "2P");
+
+  // Single user RIGHT hand (MediaPipe unmirrored label "Left" on selfie cam) -> P2 solo
+  const soloRight = assignPlayerHands([hRight], [[{ categoryName: "Left" }]]);
+  assert.equal(soloRight.p1, null);
+  assert.equal(soloRight.p2, hRight);
+  assert.equal(soloRight.autoTwoP, true);
+  assert.equal(soloRight.modeLabel, "P2");
+
+  // Single user LEFT hand (MediaPipe unmirrored label "Right" on selfie cam) -> 1P
+  const soloLeft = assignPlayerHands([hLeft], [[{ categoryName: "Right" }]]);
+  assert.equal(soloLeft.p1, hLeft);
+  assert.equal(soloLeft.p2, null);
+  assert.equal(soloLeft.autoTwoP, false);
+  assert.equal(soloLeft.modeLabel, "1P");
+
+  // Fallback without handedness uses mirrored X
+  const fbRight = assignPlayerHands([hRight], []);
+  assert.equal(fbRight.p2, hRight);
+  assert.equal(fbRight.modeLabel, "P2");
+  const fbLeft = assignPlayerHands([hLeft], []);
+  assert.equal(fbLeft.p1, hLeft);
+  assert.equal(fbLeft.modeLabel, "1P");
+});
+
+test("app.js decrements state.p.hit and uses screen-space P2 velocity (no stuck hurt / inverted walk)", () => {
+  const src = readFileSync(new URL("../ui/js/app.js", import.meta.url), "utf8");
+  assert.ok(src.includes("if (state.p.hit > 0) state.p.hit--;"), "state.p.hit must decrement in stepPhysics()");
+  assert.ok(src.includes("if (state.p.dodge > 0) state.p.dodge--;"), "state.p.dodge must decrement in stepPhysics()");
+  assert.ok(src.includes("if (state.c.shield > 0) state.c.shield--;"), "state.c.shield must decrement in stepPhysics()");
+  assert.ok(!src.includes("state.c.vx = -m.walkDir"), "P2 walk must not invert screen-space direction");
+  assert.ok(!src.includes("state.c.vx = -m.dashDir"), "P2 dash must not invert screen-space direction");
+  assert.ok(!src.includes("state.c.vx = -m.rollDir"), "P2 roll must not invert screen-space direction");
 });
 
 console.log(`\nRan ${passed} JS replay tests — ALL OK (clips available: ${Object.keys(REPLAY_CLIPS).length})`);

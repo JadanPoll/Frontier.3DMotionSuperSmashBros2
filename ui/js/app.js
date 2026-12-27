@@ -12,7 +12,7 @@ import { telemetry } from "./telemetry.js";
 import { FLOOR_Y, MOVES, JUTSU_RECIPES } from "./constants.js";
 import { SoundEngine } from "./audio.js";
 import { VisionManager } from "./vision.js";
-import { MotionEvaluator, isLmVis } from "./evaluators.js";
+import { MotionEvaluator, isLmVis, assignPlayerHands } from "./evaluators.js";
 import { REPLAY_CLIPS, VirtualHandPlayer } from "./virtual-hands.js";
 import {
   drawStageZones, drawBoxingHud, drawPlayerVisual, drawSecondPlayerHand, drawDummy, getBodyTransform,
@@ -38,13 +38,17 @@ let hitstop = 0;
 let shake = 0;
 let lastLoopMs = performance.now();
 let liveHandsLm = [];
+let liveP1Hand = null;
+let liveP2Hand = null;
+let autoTwoP = false;
+let playerModeLabel = "1P";
 let liveBodyLm = null;
 let lastSeenAt = 0;
 let isVirtualFrame = false;
 
 const state = {
-  p: { x: 280, y: 365, vx: 0, vy: 0, pct: 0, shield: 0, pose: "idle", timer: 0, color: "#38bdf8", hasScarf: true },
-  c: { x: 740, y: 365, vx: 0, vy: 0, pct: 0, dodge: 0, hit: 0, color: "#ef4444", hasScarf: false },
+  p: { x: 280, y: 365, vx: 0, vy: 0, pct: 0, shield: 0, dodge: 0, hit: 0, pose: "idle", timer: 0, color: "#38bdf8", hasScarf: true },
+  c: { x: 740, y: 365, vx: 0, vy: 0, pct: 0, shield: 0, dodge: 0, hit: 0, pose: "idle", timer: 0, color: "#ef4444", hasScarf: false },
   projs: [],
   sparks: [],
   callout: "",
@@ -176,12 +180,25 @@ function triggerP2Move(id) {
   state.c.pose = m.id;
   state.c.timer = 24;
   state.c.color = "#ef4444";
-  if (m.rollDir) { state.c.vx = -m.rollDir * 16; sfx.play("shield"); return; }
+  if (m.shield) { sfx.play("shield"); state.c.shield = 42; callout("P2 SHIELD!", "#ef4444", 32); return; }
+  if (m.rollDir) { state.c.vx = m.rollDir * 16; sfx.play("shield"); return; }
   if (m.jump) { if (state.c.y >= FLOOR_Y - 4) state.c.vy = -15; sfx.play("seal"); return; }
-  if (m.walkDir) { state.c.vx = -m.walkDir * 7.5; state.c.timer = 14; return; }
-  if (m.dashDir) { state.c.vx = -m.dashDir * 19; spawnSparks(state.c.x, FLOOR_Y - 6, "#fde047", 8); return; }
+  if (m.walkDir) { state.c.vx = m.walkDir * 7.5; state.c.timer = 14; return; }
+  if (m.dashDir) { state.c.vx = m.dashDir * 19; spawnSparks(state.c.x, FLOOR_Y - 6, "#fde047", 8); return; }
   if (m.id === "upper" && state.c.y >= FLOOR_Y - 6) state.c.vy = -13;
+  if (m.id === "downb" && state.c.y < FLOOR_Y - 6) state.c.vy = 16;
   if (m.dmg > 0) {
+    if (state.p.dodge > 0) return;
+    if (state.p.shield > 0) {
+      sfx.play("shield");
+      const chip = Math.max(1, Math.round(m.dmg * 0.2));
+      state.p.pct += chip;
+      state.p.vx = -m.kb * 0.35;
+      $("pPct").textContent = `${state.p.pct}%`;
+      spawnSparks(state.p.x + 16, state.p.y - 68, "#38bdf8", 8);
+      callout("BLOCKED!", "#38bdf8", 28);
+      return;
+    }
     sfx.play("hit");
     hitstop = m.dmg >= 22 ? 4 : 2;
     shake = 7;
@@ -292,31 +309,49 @@ function processInput(now, dtMs) {
   const ok = !!det.hands[0];
   let res = null;
   if (ok) {
-    const twoP = !!$("twoPlayerToggle")?.checked;
-    // Sort hands deterministically by mirrored X so left hand = P1, right hand = P2!
-    const sorted = (twoP && det.hands.length >= 2)
-      ? [...det.hands].sort((a, b) => (1 - a[0].x) - (1 - b[0].x))
-      : det.hands;
-    liveHandsLm = sorted;
+    const forceTwoP = !!$("twoPlayerToggle")?.checked;
+    const assigned = assignPlayerHands(det.hands, det.handednesses);
+    const { p1, p2 } = assigned;
+    autoTwoP = forceTwoP || assigned.autoTwoP;
+    playerModeLabel = assigned.modeLabel;
+    liveP1Hand = p1;
+    liveP2Hand = p2;
+    liveHandsLm = [p1, p2].filter(Boolean);
     liveBodyLm = null;
     lastSeenAt = now;
     const aspect = (video.videoWidth > 0 && video.videoHeight > 0)
       ? video.videoHeight / video.videoWidth
       : 0.75;
-    res = evaluator.evaluateHands([sorted[0]], {
-      appMode, coordMode: $("coordSel").value, pinchThresh, zoneGain: gain, aspect, tier, ms: det.ms, now,
-    });
-    applyEvalResult(res);
-    if (twoP && sorted[1]) {
-      const res2 = evaluatorP2.evaluateHands([sorted[1]], {
+    if (p1) {
+      res = evaluator.evaluateHands([p1], {
+        appMode, coordMode: $("coordSel").value, pinchThresh, zoneGain: gain, aspect, tier, ms: det.ms, now,
+      });
+      applyEvalResult(res);
+    } else {
+      evaluator.resetHandPresence();
+    }
+    if (p2) {
+      const res2 = evaluatorP2.evaluateHands([p2], {
         appMode: "boxing", coordMode: "compass", pinchThresh, zoneGain: gain, aspect, tier, ms: det.ms, now,
       });
       applyEvalResultP2(res2);
+      if (!res) res = res2;
+    } else {
+      evaluatorP2.resetHandPresence();
+    }
+    if ($("cLabel")) $("cLabel").textContent = autoTwoP ? "P2" : "CPU";
+    if (!replay.active) {
+      const tag = playerModeLabel === "1P" ? (vision.delegate || "SIM") : playerModeLabel;
+      $("camChip").textContent = `${appMode.toUpperCase()} · ${tag}`;
     }
     if (appMode === "jutsu") updateSealHud();
-    if (appMode === "boxing" && res) telemetry.recordBoxingSample(evaluator.boxState, res.facing, now);
+    if (appMode === "boxing" && res) telemetry.recordBoxingSample((p1 ? evaluator : evaluatorP2).boxState, res.facing, now);
   } else {
     liveHandsLm = [];
+    liveP1Hand = null;
+    liveP2Hand = null;
+    autoTwoP = !!$("twoPlayerToggle")?.checked;
+    playerModeLabel = "1P";
     evaluator.resetHandPresence();
     evaluatorP2.resetHandPresence();
   }
@@ -339,7 +374,10 @@ function renderStage(now) {
   ctx.fillRect(110, FLOOR_Y, 860, 4);
 
   if (appMode === "zones") drawStageZones(ctx, evaluator, now);
-  else if (appMode === "boxing") drawBoxingHud(ctx, evaluator.boxState, $("tierSel")?.value || "full");
+  else if (appMode === "boxing") {
+    const activeBox = (!liveP1Hand && liveP2Hand) ? evaluatorP2.boxState : evaluator.boxState;
+    drawBoxingHud(ctx, activeBox, $("tierSel")?.value || "full");
+  }
 
   // Optional PiP webcam corner
   if (vision.active && !replay.active && $("pipToggle").checked && video.readyState >= 2 && video.videoWidth > 0) {
@@ -355,25 +393,28 @@ function renderStage(now) {
   const gain = Number($("gainSlider").value) / 10;
   const yGain = Number($("yGainSlider")?.value || 135) / 100;
   const yOffset = Number($("yOffSlider")?.value || 8) / 100;
-  const twoP = !!$("twoPlayerToggle")?.checked;
+  const showTwoP = autoTwoP || !!$("twoPlayerToggle")?.checked;
 
   // Fighters — always show our megacooked Smash fighter in Box mode alongside live hand!
   const hasLive = (liveHandsLm.length > 0 || liveBodyLm) && (now - lastSeenAt < 1200);
   if (hasLive) {
-    drawPlayerVisual(ctx, state.p.x, state.p.y, state.p.color, state.p.shield, {
-      appMode,
-      coordMode: $("coordSel").value,
-      gain,
-      yGain,
-      yOffset,
-      liveBodyLm,
-      liveHandsLm: twoP ? [liveHandsLm[0]] : liveHandsLm,
-      evaluator,
-      wireframe: $("wireToggle").checked,
-      isVirtual: isVirtualFrame,
-    });
-    if (twoP && liveHandsLm[1]) {
-      drawSecondPlayerHand(ctx, liveHandsLm[1], evaluatorP2, {
+    const p1Source = replay.active ? liveHandsLm : (liveP1Hand ? [liveP1Hand] : []);
+    if (p1Source.length > 0 || liveBodyLm) {
+      drawPlayerVisual(ctx, state.p.x, state.p.y, state.p.color, state.p.shield, {
+        appMode,
+        coordMode: $("coordSel").value,
+        gain,
+        yGain,
+        yOffset,
+        liveBodyLm,
+        liveHandsLm: showTwoP && !replay.active ? p1Source : (replay.active ? liveHandsLm : p1Source),
+        evaluator,
+        wireframe: $("wireToggle").checked,
+        isVirtual: isVirtualFrame,
+      });
+    }
+    if (!replay.active && liveP2Hand) {
+      drawSecondPlayerHand(ctx, liveP2Hand, evaluatorP2, {
         gain, yGain, yOffset, wireframe: $("wireToggle").checked,
       });
     }
@@ -416,6 +457,8 @@ function stepPhysics() {
   }
   if (state.p.timer > 0) state.p.timer--; else state.p.pose = "idle";
   if (state.p.shield > 0) state.p.shield--;
+  if (state.p.dodge > 0) state.p.dodge--;
+  if (state.p.hit > 0) state.p.hit--;
 
   // P2 / CPU physics + gravity
   state.c.x = Math.max(520, Math.min(930, state.c.x + state.c.vx)); state.c.vx *= 0.88;
@@ -429,7 +472,8 @@ function stepPhysics() {
     }
   }
   if (state.c.timer > 0) state.c.timer--; else state.c.pose = "idle";
-  if (!state.c.hit && !state.c.dodge && !$("twoPlayerToggle")?.checked) state.c.x += (740 - state.c.x) * 0.04;
+  if (state.c.shield > 0) state.c.shield--;
+  if (!state.c.hit && !state.c.dodge && !autoTwoP && !$("twoPlayerToggle")?.checked) state.c.x += (740 - state.c.x) * 0.04;
   if (state.c.dodge > 0) state.c.dodge--;
   if (state.c.hit > 0) state.c.hit--;
 
@@ -458,6 +502,7 @@ function loop() {
   lastLoopMs = t0;
   try {
     evaluator.decayVisuals();
+    evaluatorP2.decayVisuals();
     if (hitstop > 0) {
       // Fix: still render frozen hitstop frame & decay shake smoothly without eating inputs!
       hitstop--;
@@ -633,7 +678,9 @@ $("yOffSlider").oninput = (e) => {
 };
 $("botSel").onchange = (e) => { botMs = Number(e.target.value); };
 $("resetMatchBtn").onclick = () => {
-  state.p.pct = 0; state.c.pct = 0; combo = 0;
+  state.p.pct = 0; state.p.hit = 0; state.p.dodge = 0; state.p.shield = 0; state.p.pose = "idle"; state.p.timer = 0; state.p.vx = 0; state.p.vy = 0; state.p.x = 280; state.p.y = FLOOR_Y;
+  state.c.pct = 0; state.c.hit = 0; state.c.dodge = 0; state.c.shield = 0; state.c.pose = "idle"; state.c.timer = 0; state.c.vx = 0; state.c.vy = 0; state.c.x = 740; state.c.y = FLOOR_Y;
+  combo = 0;
   evaluator.resetMatch();
   evaluatorP2.resetMatch();
   $("pPct").textContent = "0%"; $("cPct").textContent = "0%"; $("comboHud").textContent = "0";

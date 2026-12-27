@@ -120,7 +120,7 @@
 
       <div class="hud-tl">
         <span class="hud-pill">YOU <span id="pPct" style="color:var(--accent)">0%</span></span>
-        <span class="hud-pill">CPU <span id="cPct" style="color:var(--bad)">0%</span></span>
+        <span class="hud-pill"><span id="cLabel">CPU</span> <span id="cPct" style="color:var(--bad)">0%</span></span>
         <span class="hud-pill">COMBO <span id="comboHud" style="color:var(--warn)">0</span></span>
       </div>
 
@@ -207,7 +207,7 @@
       <input id="yOffSlider" type="range" min="-20" max="30" value="8" />
     </label>
     <label style="flex-direction:row; justify-content:space-between; align-items:center;">
-      <span>👥 2-Player Mode (2nd hand = CPU!)</span>
+      <span>👥 Force 2P (auto-detects R hand)</span>
       <input id="twoPlayerToggle" type="checkbox" />
     </label>
     <label>Bot Reaction Speed

@@ -87,7 +87,8 @@ export class VisionManager {
       return { kind: "pose", landmarks, raw, ms };
     }
     const hands = res.landmarks || [];
-    return { kind: "hands", hands, ms };
+    const handednesses = res.handednesses || res.handedness || [];
+    return { kind: "hands", hands, handednesses, ms };
   }
 
   stopCamera() {

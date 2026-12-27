@@ -235,10 +235,20 @@ export function drawBoxingHud(ctx, boxState, tier = "standard") {
 
 export function drawSecondPlayerHand(ctx, handLm, evaluatorP2, { gain = 1.8, yGain = 1.35, yOffset = 0.08, wireframe = false } = {}) {
   if (!handLm) return;
+  const anchor = handLm[0];
+  const rc = evaluatorP2.restCenter;
+  const cx2 = 690;
+  const ax = 0.5 + (anchor.x - rc.x) * gain;
+  const ay = 0.5 + (anchor.y - rc.y) * gain * yGain + yOffset;
+  const bx = cx2 + (0.5 - ax) * 420;
+  const by = 74 + ay * 316;
   const pt = (i) => {
-    const [mx, my] = evaluatorP2.mapZonePoint(handLm[i], handLm[0], gain, yGain, yOffset);
-    // Offset right side of stage for Player 2
-    return [Math.min(1020, mx + 360), my];
+    const dx = -(handLm[i].x - anchor.x) * 470;
+    const dy = (handLm[i].y - anchor.y) * 316 * yGain;
+    return [
+      Math.max(360, Math.min(1020, bx + dx)),
+      Math.max(40, Math.min(410, by + dy)),
+    ];
   };
   drawArticulatedHand(ctx, handLm, pt, {
     baseColor: "#ef4444",
