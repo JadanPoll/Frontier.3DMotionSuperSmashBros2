@@ -667,13 +667,22 @@
       return v >= minVis && lm.x >= -0.05 && lm.x <= 1.05 && lm.y >= -0.05 && lm.y <= 0.96;
     }
 
+    // Adaptive Resting-Zero Baseline (DC-blocker / homeostatic renormalizer):
+    // Gently drifts toward your relaxed or camped hand position (~3s time constant)
+    // to simultaneously cancel arm-drift AND punish move camping!
+    const restCenter = { x: 0.5, y: 0.5, alpha: 0.005 };
+    function updateRestCenter(palm) {
+      restCenter.x = Math.max(0.25, Math.min(0.75, restCenter.x + restCenter.alpha * (palm.x - restCenter.x)));
+      restCenter.y = Math.max(0.26, Math.min(0.74, restCenter.y + restCenter.alpha * (palm.y - restCenter.y)));
+    }
+
     function mapZonePoint(lm, anchor = null) {
-      // C:D travel gain amplifies wrist/palm movement so small hand flicks sweep the whole stage
+      // C:D travel gain amplifies wrist/palm movement around the LIVE adaptive restCenter
       // while keeping local finger proportions 100% undistorted!
-      const gain = Number($("gainSlider")?.value || 18) / 10;
+      const gain = Number($("gainSlider")?.value || 30) / 10;
       const a = anchor || lm;
-      const ax = 0.5 + (a.x - 0.5) * gain;
-      const ay = 0.5 + (a.y - 0.5) * gain;
+      const ax = 0.5 + (a.x - restCenter.x) * gain;
+      const ay = 0.5 + (a.y - restCenter.y) * gain;
       const bx = 120 + (1 - ax) * 470;
       const by = 74 + ay * 316;
       const dx = -(lm.x - a.x) * 470;
@@ -775,7 +784,15 @@
       ctx.fillText(smArmed ? "⚡ GO!" : "SMASH", z.smash.cx, z.smash.cy + 4);
       ctx.restore();
 
-      // 4. Probe cursor halos (exact touch points)
+      // 4. Adaptive resting-zero crosshair (shows live drift/anti-camp re-zeroing!)
+      const rx = 120 + (1 - restCenter.x) * 470;
+      const ry = 74 + restCenter.y * 316;
+      ctx.save();
+      ctx.strokeStyle = "rgba(148,163,184,0.35)"; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(rx - 9, ry); ctx.lineTo(rx + 9, ry); ctx.moveTo(rx, ry - 9); ctx.lineTo(rx, ry + 9); ctx.stroke();
+      ctx.restore();
+
+      // 5. Probe cursor halos (exact touch points)
       for (const [px, py] of s.probes) {
         ctx.save();
         ctx.beginPath(); ctx.arc(px, py, 12, 0, Math.PI * 2);
@@ -1367,10 +1384,13 @@
         evaluateTwoHandInvariants(hands, ms, now);
 
         if (appMode === "zones") {
+          // Gently re-zero toward relaxed/camped hand (drift correction + anti-camp!)
+          updateRestCenter(liveHandLm[0]);
           // Track index tip + palm center using exact same anchored C:D gain transform as skeleton!
           const probes = [mapZonePoint(liveHandLm[8], liveHandLm[0]), mapZonePoint(liveHandLm[9], liveHandLm[0])];
           evaluateZones(probes, ms, now);
-          evaluatePalmBurst(liveHandLm, h3, ms, now);
+          // Never fire 5/5 Spread Burst while shielding flat on the floor rail (fixes photo-1.png!)
+          if (!zoneState.shield.active) evaluatePalmBurst(liveHandLm, h3, ms, now);
         } else if (appMode === "jutsu") {
           const g = voteGate.push(classifyFingerpose(h3).name);
           const fired = sealChain.push(g, now);
@@ -1522,6 +1542,8 @@
     $("botSel").onchange = (e) => { botMs = Number(e.target.value); };
     $("resetMatchBtn").onclick = () => {
       state.p.pct = 0; state.c.pct = 0; combo = 0;
+      restCenter.x = 0.5; restCenter.y = 0.5;
+      zoneState.jab.scale = 1.0; zoneState.smash.scale = 1.0;
       $("pPct").textContent = "0%"; $("cPct").textContent = "0%"; $("comboHud").textContent = "0";
       callout("RESET!", "#38bdf8", 35);
     };
