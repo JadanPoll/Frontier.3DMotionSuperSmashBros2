@@ -27,6 +27,13 @@ html, body {
   background: var(--bg);
   color: var(--fg);
   -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+button, a, .btn, .pad-btn, .nav-pill {
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 body.arena-lock {

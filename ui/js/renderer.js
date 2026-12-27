@@ -143,22 +143,22 @@ export function drawStageZones(ctx, evaluator, nowMs) {
   }
 }
 
-export function drawBoxingHud(ctx, boxState) {
+export function drawBoxingHud(ctx, boxState, tier = "standard") {
   const activeShape = boxState.shape;
-  const cx = 360, cy = 236;
+  const cx = 398, cy = 248;
 
   ctx.save();
   const dirs = [
     { k: "UP",     x: cx,       y: cy - 78, lbl: "↑ U-TILT / UP-B" },
     { k: "DOWN",   x: cx,       y: cy + 56, lbl: "↓ D-TILT / DN-B" },
-    { k: "LEFT",   x: cx - 122, y: cy - 10, lbl: "← BACK" },
-    { k: "RIGHT",  x: cx + 122, y: cy - 10, lbl: "→ F-TILT / SIDE-B" },
+    { k: "LEFT",   x: cx - 126, y: cy - 10, lbl: "← BACK" },
+    { k: "RIGHT",  x: cx + 126, y: cy - 10, lbl: "→ F-TILT / SIDE-B" },
     { k: "CENTER", x: cx,       y: cy - 10, lbl: "JAB / NEUT-B" },
   ];
   for (const d of dirs) {
-    const on = boxState.dir === d.k && activeShape !== "FLAT_SHIELD";
-    const col = activeShape === "TEETH" ? "#c084fc" : "#4ade80";
-    const w = d.k === "CENTER" ? 96 : 112, h = 28;
+    const on = boxState.dir === d.k && activeShape !== "FIST";
+    const col = activeShape === "TEETH" ? "#c084fc" : activeShape === "STARFISH" ? "#fde047" : "#4ade80";
+    const w = d.k === "CENTER" ? 96 : 114, h = 28;
     ctx.fillStyle = on ? (activeShape === "TEETH" ? "rgba(192,132,252,0.28)" : "rgba(74,222,128,0.25)") : "rgba(15,23,42,0.55)";
     ctx.strokeStyle = on ? col : "rgba(148,163,184,0.28)";
     ctx.lineWidth = on ? 2.5 : 1.2;
@@ -170,25 +170,28 @@ export function drawBoxingHud(ctx, boxState) {
     ctx.fillText(d.lbl, d.x, d.y + 3);
   }
 
-  const shOn = activeShape === "FLAT_SHIELD";
-  ctx.fillStyle = shOn ? "rgba(56,189,248,0.55)" : "rgba(56,189,248,0.12)";
-  ctx.fillRect(140, FLOOR_Y - 24, 440, 22);
-  ctx.strokeStyle = shOn ? "#e0f2fe" : "rgba(56,189,248,0.5)";
-  ctx.lineWidth = shOn ? 3 : 1.5;
-  ctx.strokeRect(140, FLOOR_Y - 24, 440, 22);
-  ctx.font = "800 11px ui-monospace, monospace"; ctx.textAlign = "center";
-  ctx.fillStyle = shOn ? "#e0f2fe" : "#7dd3fc";
-  ctx.fillText(shOn ? "🛡 SHIELD ACTIVE (flick ←/→ to ROLL!)" : "▼ FLAT HAND HERE = SHIELD (L) · flick ←/→ = ROLL", 360, FLOOR_Y - 9);
+  // Clean hint bar replacing removed FLAT_SHIELD rail
+  ctx.font = "700 10px ui-monospace, monospace"; ctx.textAlign = "center";
+  ctx.fillStyle = "rgba(148,163,184,0.72)";
+  const hint = tier === "full"
+    ? "👊 FIST flick ←/→ = ROLL  ·  ★ STARFISH = JUMP  ·  INDEX/MID CRAWL = WALK"
+    : tier === "standard"
+    ? "👊 FIST = REST · flick ←/→ = ROLL  ·  🐍 SNAKE = A  ·  🐟 FISH = GRAB  ·  🦷 TEETH = B"
+    : "COMPACT TIER (max stability):  👊 FIST · 🐍 SNAKE · 🐟 FISH · 🦷 TEETH";
+  ctx.fillText(hint, 540, FLOOR_Y - 12);
 
+  // Shifted cleanly right of PiP webcam (x >= 168 so "JAW" never clips!)
   const pills = [
-    { id: "FIST",        lbl: "👊 FIST",      col: "#94a3b8" },
-    { id: "SNAKE",       lbl: "🐍 SNAKE · A", col: "#4ade80" },
-    { id: "FISH",        lbl: "🐟 FISH · Z",  col: "#2dd4bf" },
-    { id: "TEETH",       lbl: "🦷 TEETH · B", col: "#c084fc" },
-    { id: "FLAT_SHIELD", lbl: "🛡 FLAT · L",  col: "#38bdf8" },
+    { id: "FIST",     lbl: "👊 FIST",      col: "#94a3b8" },
+    { id: "SNAKE",    lbl: "🐍 SNAKE · A", col: "#4ade80" },
+    { id: "FISH",     lbl: "🐟 FISH · Z",  col: "#2dd4bf" },
+    { id: "TEETH",    lbl: "🦷 TEETH · B", col: "#c084fc" },
+    ...(tier === "full" ? [{ id: "STARFISH", lbl: "★ JUMP", col: "#fde047" }] : []),
   ];
+  const pw = pills.length === 5 ? 92 : 114;
+  const gap = 8;
   pills.forEach((p, idx) => {
-    const px = 140 + idx * 96, py = 62, pw = 90, ph = 28;
+    const px = 168 + idx * (pw + gap), py = 62, ph = 28;
     const on = activeShape === p.id;
     ctx.fillStyle = on ? p.col : "rgba(8,13,24,0.84)";
     ctx.strokeStyle = on ? p.col : "rgba(148,163,184,0.35)";
@@ -217,13 +220,13 @@ export function drawBoxingHud(ctx, boxState) {
     ctx.fillStyle = "#f8fafc";
     ctx.fillText(`${label} ${val.toFixed(2)}`, x + 6, y + 12);
   };
-  const jawCol = boxState.jawGap < 0.34 ? "#2dd4bf" : boxState.jawGap >= 0.74 ? "#c084fc" : "#4ade80";
+  const jawCol = boxState.jawGap < 0.30 ? "#2dd4bf" : boxState.jawGap >= 0.80 ? "#c084fc" : "#4ade80";
   const topCol = boxState.topSpread < 0.42 ? "#4ade80" : "#f59e0b";
   const extVal = boxState.ext ?? 1.7;
   const extCol = extVal < 1.24 ? "#94a3b8" : "#4ade80";
-  drawMeter(140, 98, 152, "JAW", boxState.jawGap, 1.2, [0.34, 0.74], jawCol);
-  drawMeter(301, 98, 152, "TOP", boxState.topSpread, 0.9, [0.42], topCol);
-  drawMeter(462, 98, 152, "EXT", extVal, 2.2, [1.24], extCol);
+  drawMeter(168, 98, 156, "JAW", boxState.jawGap, 1.4, [0.30, 0.80], jawCol);
+  drawMeter(334, 98, 156, "TOP", boxState.topSpread, 0.9, [0.42], topCol);
+  drawMeter(500, 98, 156, "EXT", extVal, 2.2, [1.24], extCol);
   ctx.restore();
 }
 
@@ -402,21 +405,306 @@ export function drawPlayerVisual(ctx, x, y, col, shield, {
   ctx.restore();
 }
 
-export function drawDummy(ctx, x, y, col, o) {
-  ctx.save(); ctx.translate(x, y);
-  if (o.shield > 0) {
-    ctx.beginPath(); ctx.arc(0, -68, 66, 0, Math.PI * 2);
-    ctx.fillStyle = "rgba(56,189,248,0.22)"; ctx.fill();
-    ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 3; ctx.stroke();
-  }
-  if (o.dodge > 0) ctx.globalAlpha = 0.35;
-  ctx.strokeStyle = o.hit > 0 ? "#ffffff" : col; ctx.lineWidth = 8; ctx.lineCap = "round";
-  ctx.beginPath(); ctx.arc(0, -112, 18, 0, Math.PI * 2); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(0, -94); ctx.lineTo(0, -40);
-  ctx.moveTo(0, -40); ctx.lineTo(-22, 0); ctx.moveTo(0, -40); ctx.lineTo(22, 0); ctx.stroke();
+export function drawDummy(ctx, x, y, col, o, facing = 1, tNow = performance.now()) {
+  const t = tNow * 0.001;
+  const pose = o.pose || "idle";
+  const dur = 24;
+  const p = o.timer > 0 ? Math.max(0, Math.min(1, 1 - o.timer / dur)) : 0; // 0 -> 1 through move
+  const isHit = (o.hit || 0) > 0;
+  const airH = Math.max(0, FLOOR_Y - y);
+
+  // 1. Grounded contact shadow (scales cleanly with jump height!)
+  ctx.save();
+  const shScale = Math.max(0.32, 1 - airH / 220);
+  ctx.fillStyle = "rgba(0,0,0,0.42)";
   ctx.beginPath();
-  if (o.pose === "jab" || o.pose === "fsmash") { ctx.moveTo(0, -80); ctx.lineTo(66, -80); ctx.moveTo(0, -80); ctx.lineTo(-20, -56); }
-  else if (o.pose === "upper") { ctx.moveTo(0, -80); ctx.lineTo(34, -138); ctx.moveTo(0, -80); ctx.lineTo(-20, -56); }
-  else { ctx.moveTo(0, -80); ctx.lineTo(28, -56); ctx.moveTo(0, -80); ctx.lineTo(-26, -56); }
-  ctx.stroke(); ctx.restore();
+  ctx.ellipse(x, FLOOR_Y + 2, 28 * shScale, 6.5 * shScale, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(facing, 1);
+
+  if (o.dodge > 0) ctx.globalAlpha = 0.36;
+
+  // Compute articulated joint coordinates relative to feet (0, 0)
+  const bob = Math.sin(t * 5.2) * 3.5;
+  let hip = [0, -44 + bob];
+  let neck = [0, -90 + bob];
+  let head = [2, -108 + bob];
+  let lEl = [-14, -70 + bob], lHand = [8, -68 + bob];
+  let rEl = [16, -70 + bob], rHand = [26, -72 + bob];
+  let lKnee = [-12, -22 + bob * 0.4], lFoot = [-20, 0];
+  let rKnee = [14, -22 + bob * 0.4], rFoot = [18, 0];
+  let spinRad = 0;
+
+  // Move-specific keyframe rigs (high silhouette readability!)
+  if (isHit) {
+    hip = [-8, -46]; neck = [-24, -84]; head = [-34, -98];
+    lEl = [-34, -68]; lHand = [-44, -52];
+    rEl = [4, -74]; rHand = [18, -94];
+    lKnee = [-2, -28]; lFoot = [12, -10];
+    rKnee = [-18, -26]; rFoot = [-26, -4];
+  } else if (pose === "roll_f" || pose === "roll_b") {
+    const dir = pose === "roll_f" ? 1 : -1;
+    spinRad = dir * p * Math.PI * 2;
+    // Draw trailing afterimage ghost rings
+    for (let g = 1; g <= 2; g++) {
+      ctx.save();
+      ctx.globalAlpha = 0.22 / g;
+      ctx.translate(-dir * g * 20, -34);
+      ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.arc(0, 0, 26, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    }
+    hip = [0, -28]; neck = [0, -48]; head = [12, -52];
+    lEl = [-10, -32]; lHand = [8, -20];
+    rEl = [14, -36]; rHand = [18, -18];
+    lKnee = [12, -22]; lFoot = [-6, -16];
+    rKnee = [16, -26]; rFoot = [-2, -14];
+  } else if (pose === "walk_r" || pose === "walk_l") {
+    const wPh = Math.sin(t * 14);
+    hip = [0, -44 - Math.abs(wPh) * 4];
+    neck = [6, -90 - Math.abs(wPh) * 4];
+    head = [9, -108 - Math.abs(wPh) * 4];
+    lEl = [-8 - wPh * 12, -70]; lHand = [6 - wPh * 16, -62];
+    rEl = [8 + wPh * 12, -70]; rHand = [22 + wPh * 16, -62];
+    lKnee = [wPh * 16, -22]; lFoot = [wPh * 24, -Math.max(0, wPh) * 10];
+    rKnee = [-wPh * 16, -22]; rFoot = [-wPh * 24, -Math.max(0, -wPh) * 10];
+  } else if (pose === "jump" || airH > 12) {
+    hip = [0, -48]; neck = [4, -92]; head = [8, -110];
+    lEl = [-18, -80]; lHand = [-8, -102];
+    rEl = [18, -84]; rHand = [28, -108];
+    lKnee = [-10, -30]; lFoot = [-24, -14];
+    rKnee = [20, -34]; rFoot = [14, -12];
+  } else if (pose === "jab") {
+    const ext = Math.sin(p * Math.PI);
+    hip = [6 * ext, -44]; neck = [14 * ext, -88]; head = [16 * ext, -106];
+    lEl = [-16, -72]; lHand = [4, -66];
+    rEl = [18 + ext * 16, -80]; rHand = [28 + ext * 44, -80];
+    lKnee = [-16, -22]; lFoot = [-26, 0];
+    rKnee = [18, -22]; rFoot = [24, 0];
+  } else if (pose === "ftilt") {
+    const ext = Math.sin(p * Math.PI);
+    hip = [6 * ext, -48]; neck = [-12 * ext, -88]; head = [-16 * ext, -106];
+    lEl = [-24, -72]; lHand = [-32, -56];
+    rEl = [14, -76]; rHand = [34, -72];
+    lKnee = [-8, -24]; lFoot = [-14, 0];
+    rKnee = [22 + ext * 16, -54]; rFoot = [36 + ext * 48, -62];
+  } else if (pose === "utilt") {
+    const ext = Math.sin(p * Math.PI);
+    hip = [0, -46]; neck = [-10 * ext, -88]; head = [-14 * ext, -106];
+    lEl = [-20, -70]; lHand = [-28, -50];
+    rEl = [16, -72]; rHand = [26, -54];
+    lKnee = [-6, -24]; lFoot = [-12, 0];
+    rKnee = [18, -74 - ext * 16]; rFoot = [28, -110 - ext * 28];
+  } else if (pose === "dtilt") {
+    hip = [0, -24]; neck = [8, -62]; head = [14, -78];
+    lEl = [-14, -46]; lHand = [-22, -24];
+    rEl = [18, -48]; rHand = [30, -34];
+    lKnee = [-14, -12]; lFoot = [-26, 0];
+    rKnee = [28, -12]; rFoot = [74, -4];
+  } else if (pose === "upper") {
+    hip = [6, -54]; neck = [12, -100]; head = [14, -118];
+    lEl = [-14, -78]; lHand = [-4, -62];
+    rEl = [24, -112]; rHand = [30, -158];
+    lKnee = [-12, -26]; lFoot = [-18, -4];
+    rKnee = [22, -38]; rFoot = [14, -18];
+  } else if (pose === "fsmash") {
+    const ext = Math.sin(p * Math.PI);
+    hip = [14 * ext, -40]; neck = [28 * ext, -80]; head = [34 * ext, -98];
+    lEl = [-18, -70]; lHand = [-28, -58];
+    rEl = [28 + ext * 18, -74]; rHand = [42 + ext * 52, -74];
+    lKnee = [-18, -22]; lFoot = [-36, 0];
+    rKnee = [26, -20]; rFoot = [38, 0];
+  } else if (pose === "grab") {
+    hip = [8, -42]; neck = [22, -82]; head = [26, -100];
+    lEl = [12, -76]; lHand = [46, -72];
+    rEl = [20, -70]; rHand = [58, -74];
+    lKnee = [-14, -22]; lFoot = [-24, 0];
+    rKnee = [18, -22]; rFoot = [30, 0];
+  } else if (pose === "sideb" || pose === "chidori") {
+    hip = [16, -42]; neck = [36, -76]; head = [48, -88];
+    lEl = [-10, -76]; lHand = [-34, -72];
+    rEl = [38, -72]; rHand = [72, -72];
+    lKnee = [-18, -24]; lFoot = [-42, -6];
+    rKnee = [26, -22]; rFoot = [40, 0];
+  } else if (pose === "downb") {
+    hip = [0, -30]; neck = [4, -68]; head = [6, -86];
+    lEl = [-22, -60]; lHand = [-26, -34];
+    rEl = [24, -60]; rHand = [28, -34];
+    lKnee = [-22, -16]; lFoot = [-26, 0];
+    rKnee = [22, -16]; rFoot = [26, 0];
+  } else if (pose === "nspec" || pose === "fireball") {
+    hip = [2, -40]; neck = [14, -84]; head = [18, -102];
+    lEl = [16, -74]; lHand = [48, -72];
+    rEl = [18, -70]; rHand = [54, -72];
+    lKnee = [-16, -20]; lFoot = [-28, 0];
+    rKnee = [20, -20]; rFoot = [32, 0];
+  } else if (pose === "guard") {
+    hip = [0, -34]; neck = [2, -74]; head = [4, -92];
+    lEl = [12, -68]; lHand = [14, -90];
+    rEl = [20, -68]; rHand = [22, -92];
+    lKnee = [-18, -18]; lFoot = [-24, 0];
+    rKnee = [18, -18]; rFoot = [24, 0];
+  }
+
+  // Apply somersault spin centered on torso
+  if (spinRad !== 0) {
+    ctx.translate(0, -34);
+    ctx.rotate(spinRad);
+    ctx.translate(0, 34);
+  }
+
+  // Move VFX behind fighter (impact cones, slash arcs, shockwaves, lightning!)
+  if (pose === "jab" || pose === "fsmash") {
+    ctx.save();
+    const reach = pose === "fsmash" ? 130 : 88;
+    const g = ctx.createLinearGradient(rHand[0] - 20, rHand[1], rHand[0] + reach * 0.6, rHand[1]);
+    g.addColorStop(0, "rgba(255,255,255,0.0)");
+    g.addColorStop(0.5, col);
+    g.addColorStop(1, "rgba(255,255,255,0.9)");
+    ctx.fillStyle = g;
+    ctx.globalAlpha = Math.max(0.2, 1 - p * 0.6);
+    ctx.beginPath();
+    ctx.moveTo(rHand[0] - 12, rHand[1] - 16);
+    ctx.lineTo(rHand[0] + reach * 0.65, rHand[1]);
+    ctx.lineTo(rHand[0] - 12, rHand[1] + 16);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  } else if (pose === "ftilt" || pose === "utilt") {
+    ctx.save();
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 10 * (1 - p * 0.4);
+    ctx.globalAlpha = 0.72;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    if (pose === "ftilt") ctx.arc(10, -56, 76, -0.75, 0.55);
+    else ctx.arc(0, -68, 74, -1.9, -0.35);
+    ctx.stroke();
+    ctx.restore();
+  } else if (pose === "upper") {
+    ctx.save();
+    ctx.strokeStyle = "#c084fc";
+    ctx.lineWidth = 8;
+    ctx.globalAlpha = 0.75;
+    ctx.beginPath();
+    ctx.arc(10, -96, 56, 0.2, -1.6, true);
+    ctx.stroke();
+    ctx.restore();
+  } else if (pose === "downb") {
+    ctx.save();
+    ctx.strokeStyle = "#a855f7";
+    ctx.lineWidth = 5;
+    ctx.globalAlpha = Math.max(0.15, 1 - p);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 28 + p * 96, 8 + p * 18, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  } else if (pose === "nspec") {
+    ctx.save();
+    ctx.shadowColor = col; ctx.shadowBlur = 22;
+    ctx.fillStyle = "#e9d5ff";
+    ctx.beginPath(); ctx.arc(rHand[0] + 14, rHand[1], 14 + Math.sin(t * 24) * 3, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  } else if (pose === "grab") {
+    ctx.save();
+    ctx.strokeStyle = "#2dd4bf"; ctx.lineWidth = 4;
+    ctx.setLineDash([7, 5]);
+    ctx.beginPath(); ctx.moveTo(rHand[0], rHand[1]); ctx.lineTo(rHand[0] + 74, rHand[1]); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath(); ctx.arc(rHand[0] + 74, rHand[1], 10, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+  } else if (pose === "chidori") {
+    ctx.save();
+    ctx.strokeStyle = "#7dd3fc"; ctx.lineWidth = 3;
+    ctx.shadowColor = "#38bdf8"; ctx.shadowBlur = 14;
+    for (let k = 0; k < 4; k++) {
+      ctx.beginPath();
+      ctx.moveTo(rHand[0], rHand[1]);
+      ctx.lineTo(rHand[0] + (Math.random() - 0.3) * 44, rHand[1] + (Math.random() - 0.5) * 44);
+      ctx.lineTo(rHand[0] + (Math.random() - 0.2) * 66, rHand[1] + (Math.random() - 0.5) * 58);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Flowing fighting-game headband scarf (gives instant personality & motion read!)
+  if (o.hasScarf !== false) {
+    ctx.save();
+    ctx.strokeStyle = "#f97316";
+    ctx.lineWidth = 5;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(head[0] - 12, head[1] - 4);
+    const wave1 = Math.sin(t * 10) * 6;
+    const wave2 = Math.cos(t * 10) * 9;
+    ctx.quadraticCurveTo(head[0] - 32, head[1] - 8 + wave1, head[0] - 54, head[1] + 6 + wave2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Helper to draw articulated 2-bone limb
+  const limb = (a, b, c, w) => {
+    ctx.beginPath();
+    ctx.moveTo(a[0], a[1]);
+    ctx.lineTo(b[0], b[1]);
+    ctx.lineTo(c[0], c[1]);
+    ctx.lineWidth = w;
+    ctx.stroke();
+  };
+
+  const mainCol = isHit ? "#ffffff" : col;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+
+  // Back limbs (slightly darker for 3D depth!)
+  ctx.strokeStyle = isHit ? "#e2e8f0" : "rgba(255,255,255,0.28)";
+  limb(hip, lKnee, lFoot, 7.5);
+  limb(neck, lEl, lHand, 6.5);
+
+  // Core torso + head + main limbs
+  ctx.strokeStyle = mainCol;
+  ctx.lineWidth = 9;
+  ctx.beginPath(); ctx.moveTo(hip[0], hip[1]); ctx.lineTo(neck[0], neck[1]); ctx.stroke();
+
+  limb(hip, rKnee, rFoot, 8);
+  limb(neck, rEl, rHand, 7.5);
+
+  // Head + visor band
+  ctx.fillStyle = isHit ? "#ffffff" : "#0b1220";
+  ctx.beginPath(); ctx.arc(head[0], head[1], 16, 0, Math.PI * 2); ctx.fill();
+  ctx.lineWidth = 6.5;
+  ctx.strokeStyle = mainCol;
+  ctx.stroke();
+  if (!isHit) {
+    ctx.fillStyle = mainCol;
+    ctx.fillRect(head[0] + 2, head[1] - 4, 12, 5);
+  }
+
+  // Glove dot on lead fist for crisp attack tracking
+  ctx.fillStyle = pose === "fsmash" ? "#fde047" : isHit ? "#fff" : mainCol;
+  ctx.beginPath(); ctx.arc(rHand[0], rHand[1], pose === "fsmash" ? 10 : 7, 0, Math.PI * 2); ctx.fill();
+
+  // Shimmering hexagonal Shield Dome
+  if ((o.shield || 0) > 0) {
+    ctx.save();
+    ctx.translate(0, -56);
+    ctx.fillStyle = "rgba(56,189,248,0.20)";
+    ctx.strokeStyle = "#38bdf8";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3 + t * 0.8;
+      const sx = Math.cos(a) * 68, sy = Math.sin(a) * 68;
+      if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+    }
+    ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
+
+  ctx.restore();
 }

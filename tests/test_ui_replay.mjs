@@ -79,12 +79,11 @@ test("im_pair clip fires guard, jab, upper, and fsmash (V-split)", () => {
   }
 });
 
-test("boxing clip fires attack, grab, special, and shield", () => {
+test("boxing clip fires attack, grab, and special", () => {
   const { fired } = runClip("boxing");
   assert.ok(fired.some((m) => ["jab", "ftilt", "utilt", "dtilt"].includes(m)), `Expected SNAKE attack in [${fired}]`);
   assert.ok(fired.includes("grab"), `Expected FISH grab in [${fired}]`);
   assert.ok(fired.includes("upper"), `Expected TEETH UP+B in [${fired}]`);
-  assert.ok(fired.includes("guard"), `Expected FLAT shield in [${fired}]`);
 });
 
 test("zones clip fires shield, jab, fsmash, and upper", () => {
@@ -309,6 +308,40 @@ test("Transition instability model sweep across noisy morph trajectories", () =>
     console.log(`    ${label.padEnd(12)} | ghost ${ghostShape} fires: ${ghostFires}/${trials} (${rate.toFixed(1)}%)`);
     assert.ok(rate <= 25, `${label} ghost ${ghostShape} rate too high: ${rate.toFixed(1)}%`);
   }
+});
+
+test("FIST rotational flick fires roll_f (forward) and roll_b (backward)", () => {
+  const ev = new MotionEvaluator();
+  const fired = [];
+  let now = 0;
+  const pushRot = (rotDeg) => {
+    now += 20;
+    const lm = buildArticulatedHand({ ...NAMED_POSES.fist, rot: rotDeg * (Math.PI / 180), wx: 0.50, wy: 0.48 });
+    const r = ev.evaluateHands([lm], { appMode: "boxing", coordMode: "compass", tier: "standard", aspect: 1, now });
+    for (const m of r.moves) fired.push(m.id);
+  };
+  for (let i = 0; i < 4; i++) pushRot(0);
+  // Sharp forward flick
+  pushRot(35);
+  pushRot(40);
+  for (let i = 0; i < 20; i++) pushRot(40); // settle & clear cooldown
+  // Sharp backward flick
+  pushRot(0);
+  pushRot(-5);
+  assert.ok(fired.includes("roll_f"), `Expected roll_f in [${fired}]`);
+  assert.ok(fired.includes("roll_b"), `Expected roll_b in [${fired}]`);
+});
+
+test("Full tier STARFISH open palm fires JUMP", () => {
+  const ev = new MotionEvaluator();
+  const fired = [];
+  const lm = buildArticulatedHand({ ...NAMED_POSES.spread, wx: 0.50, wy: 0.48 });
+  for (let i = 0; i < 6; i++) {
+    const r = ev.evaluateHands([lm], { appMode: "boxing", coordMode: "compass", tier: "full", aspect: 1, now: i * 20 });
+    for (const m of r.moves) fired.push(m.id);
+  }
+  assert.equal(ev.boxState.shape, "STARFISH");
+  assert.ok(fired.includes("jump"), `Expected jump from STARFISH in [${fired}]`);
 });
 
 console.log(`\nRan ${passed} JS replay tests — ALL OK (clips available: ${Object.keys(REPLAY_CLIPS).length})`);

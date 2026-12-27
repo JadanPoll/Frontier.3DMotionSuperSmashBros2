@@ -28,7 +28,7 @@ const vision = new VisionManager(video);
 const evaluator = new MotionEvaluator();
 const replay = new VirtualHandPlayer();
 
-let appMode = "fingers";
+let appMode = "boxing";
 let zonesInput = "hands";
 let botMs = 220;
 let combo = 0;
@@ -42,8 +42,8 @@ let lastSeenAt = 0;
 let isVirtualFrame = false;
 
 const state = {
-  p: { x: 280, y: 365, vx: 0, pct: 0, shield: 0, pose: "idle", timer: 0, color: "#38bdf8" },
-  c: { x: 740, y: 365, vx: 0, pct: 0, dodge: 0, hit: 0, color: "#ef4444" },
+  p: { x: 280, y: 365, vx: 0, vy: 0, pct: 0, shield: 0, pose: "idle", timer: 0, color: "#38bdf8", hasScarf: true },
+  c: { x: 740, y: 365, vx: 0, vy: 0, pct: 0, dodge: 0, hit: 0, color: "#ef4444", hasScarf: false },
   projs: [],
   sparks: [],
   callout: "",
@@ -98,6 +98,26 @@ function triggerMove(id, src = "tap", latencyOverride = null, customCallout = nu
     callout(customCallout || "SHIELD!", customColor || "#38bdf8", 38);
     return;
   }
+  if (m.rollDir) {
+    sfx.play("shield");
+    state.p.vx = m.rollDir * 16;
+    callout(customCallout || m.name, m.color, 34);
+    return;
+  }
+  if (m.jump) {
+    sfx.play("seal");
+    if (state.p.y >= FLOOR_Y - 4) state.p.vy = -15;
+    spawnSparks(state.p.x, FLOOR_Y - 4, "#fde047", 10);
+    callout(customCallout || m.name, m.color, 36);
+    return;
+  }
+  if (m.walkDir) {
+    state.p.vx = m.walkDir * 7.5;
+    state.p.timer = 14;
+    return;
+  }
+  if (m.id === "upper" && state.p.y >= FLOOR_Y - 6) state.p.vy = -13;
+  if (m.id === "downb" && state.p.y < FLOOR_Y - 6) state.p.vy = 16;
   if (m.proj) {
     sfx.play("fire");
     state.projs.push({ x: state.p.x + 48, y: state.p.y - 72, vx: 15, col: m.color, dmg: m.dmg, kb: m.kb, glyph: m.proj });
@@ -144,7 +164,10 @@ function applyEvalResult(res) {
 
 function updateSealHud() {
   const k = evaluator.sealChain.progress(JUTSU_RECIPES[0].seq);
-  for (let i = 0; i < 3; i++) $(`s${i}`).classList.toggle("lit", i < k);
+  for (let i = 0; i < 3; i++) {
+    const el = $(`s${i}`);
+    if (el) el.classList.toggle("lit", i < k);
+  }
 }
 
 function needPoseForMode() {
@@ -182,6 +205,7 @@ function updateReplayUI(sample) {
 function processInput(now, dtMs) {
   const gain = Number($("gainSlider").value) / 10;
   const pinchThresh = Number($("pinchSlider").value) / 100;
+  const tier = $("tierSel")?.value || "standard";
 
   if (replay.active) {
     const sample = replay.sample(dtMs);
@@ -193,7 +217,7 @@ function processInput(now, dtMs) {
       liveBodyLm = null;
       lastSeenAt = now;
       const res = evaluator.evaluateHands(sample.hands, {
-        appMode, coordMode: $("coordSel").value, pinchThresh, zoneGain: gain, ms: 4, now,
+        appMode, coordMode: $("coordSel").value, pinchThresh, zoneGain: gain, tier, ms: 4, now,
       });
       applyEvalResult(res);
       updateSealHud();
@@ -239,7 +263,7 @@ function processInput(now, dtMs) {
       ? video.videoHeight / video.videoWidth
       : 0.75;
     res = evaluator.evaluateHands(det.hands, {
-      appMode, coordMode: $("coordSel").value, pinchThresh, zoneGain: gain, aspect, ms: det.ms, now,
+      appMode, coordMode: $("coordSel").value, pinchThresh, zoneGain: gain, aspect, tier, ms: det.ms, now,
     });
     applyEvalResult(res);
     if (appMode === "jutsu") updateSealHud();
@@ -267,7 +291,7 @@ function renderStage(now) {
   ctx.fillRect(110, FLOOR_Y, 860, 4);
 
   if (appMode === "zones") drawStageZones(ctx, evaluator, now);
-  else if (appMode === "boxing") drawBoxingHud(ctx, evaluator.boxState);
+  else if (appMode === "boxing") drawBoxingHud(ctx, evaluator.boxState, $("tierSel")?.value || "standard");
 
   // Optional PiP webcam corner
   if (vision.active && !replay.active && $("pipToggle").checked && video.readyState >= 2 && video.videoWidth > 0) {
@@ -280,7 +304,7 @@ function renderStage(now) {
     ctx.strokeStyle = "#26344d"; ctx.lineWidth = 2; ctx.strokeRect(14, 62, 140, 105);
   }
 
-  // Fighters
+  // Fighters — always show our megacooked Smash fighter in Box mode alongside live hand!
   const hasLive = (liveHandsLm.length > 0 || liveBodyLm) && (now - lastSeenAt < 1200);
   if (hasLive) {
     drawPlayerVisual(ctx, state.p.x, state.p.y, state.p.color, state.p.shield, {
@@ -293,10 +317,11 @@ function renderStage(now) {
       wireframe: $("wireToggle").checked,
       isVirtual: isVirtualFrame,
     });
-  } else {
-    drawDummy(ctx, state.p.x, state.p.y, state.p.color, state.p);
   }
-  drawDummy(ctx, state.c.x, state.c.y, state.c.color, state.c);
+  if (!hasLive || appMode === "boxing") {
+    drawDummy(ctx, state.p.x, state.p.y, state.p.color, state.p, 1, now);
+  }
+  drawDummy(ctx, state.c.x, state.c.y, state.c.color, state.c, -1, now);
 
   // Projectiles
   for (const pr of state.projs) {
@@ -319,6 +344,16 @@ function renderStage(now) {
 
 function stepPhysics() {
   state.p.x = Math.max(160, Math.min(540, state.p.x + state.p.vx)); state.p.vx *= 0.84;
+  // Vertical jump / uppercut / downb gravity
+  if (state.p.y < FLOOR_Y || state.p.vy < 0) {
+    state.p.vy += 0.92;
+    state.p.y += state.p.vy;
+    if (state.p.y >= FLOOR_Y) {
+      state.p.y = FLOOR_Y;
+      if (state.p.vy > 8) spawnSparks(state.p.x, FLOOR_Y - 2, "#94a3b8", 8);
+      state.p.vy = 0;
+    }
+  }
   if (state.p.timer > 0) state.p.timer--; else state.p.pose = "idle";
   if (state.p.shield > 0) state.p.shield--;
   state.c.x = Math.max(520, Math.min(930, state.c.x + state.c.vx)); state.c.vx *= 0.88;
@@ -525,6 +560,20 @@ $("resetMatchBtn").onclick = () => {
   evaluator.resetMatch();
   $("pPct").textContent = "0%"; $("cPct").textContent = "0%"; $("comboHud").textContent = "0";
   callout("RESET!", "#38bdf8", 35);
+};
+$("exportDataBtn").onclick = () => {
+  const json = telemetry.exportDataset({
+    appMode,
+    tier: $("tierSel")?.value || "standard",
+    videoSize: video.videoWidth ? `${video.videoWidth}x${video.videoHeight}` : "sim",
+  });
+  const blob = new Blob([json], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `smash-dataset-v${window.SMASH_VERSION || "5.3.0"}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+  callout("DATASET EXPORTED!", "#22c55e", 45);
 };
 $("resetTelBtn").onclick = () => {
   telemetry.reset();

@@ -50,6 +50,10 @@ export class MotionEvaluator {
       z: new EdgeLatch("box_z", { mode: "tap", cooldownMs: 260 }),
       shield: new EdgeLatch("box_shield", { mode: "hold", cooldownMs: 90 }),
       roll: new EdgeLatch("box_roll", { mode: "tap", cooldownMs: 320 }),
+      roll_f: new EdgeLatch("box_roll_f", { mode: "tap", cooldownMs: 360 }),
+      roll_b: new EdgeLatch("box_roll_b", { mode: "tap", cooldownMs: 360 }),
+      jump: new EdgeLatch("box_jump", { mode: "tap", cooldownMs: 380 }),
+      walk: new EdgeLatch("box_walk", { mode: "tap", cooldownMs: 180 }),
       smash: new EdgeLatch("box_smash", { mode: "tap", cooldownMs: 340 }),
     };
 
@@ -67,9 +71,11 @@ export class MotionEvaluator {
     this.imState = { locked: false, dir: "NONE", agree: 0, gap: 0, split: false, dx: 0, dy: 0 };
     this.boxState = {
       shape: "IDLE", dir: "CENTER", jawGap: 0.5, topSpread: 0.4, ext: 1.7, flatY: 1.0,
+      ang: 0, dAng: 0, prevAng: null, prevStrideSign: 0, stride: 0,
       prevX: 0.5, lastMove: "READY", lastSpecialAt: -Infinity,
     };
-    this.boxShapeGate = new VoteGate(3, 2);
+    this.boxShapeGate = new VoteGate(5, 3);
+    this.boxSmooth = null;
     this.degenerate = false;
   }
 
@@ -82,7 +88,11 @@ export class MotionEvaluator {
     this.smashZoneLatch.reset();
     this.voteGate.reset();
     this.boxShapeGate.reset();
+    this.boxSmooth = null;
     this.boxState.shape = "IDLE";
+    this.boxState.prevAng = null;
+    this.boxState.dAng = 0;
+    this.boxState.prevStrideSign = 0;
     this.boxState.lastSpecialAt = -Infinity;
     this.sealChain.reset();
     this.lastAcceptedSeal = "NONE";
@@ -279,7 +289,7 @@ export class MotionEvaluator {
     }
   }
 
-  _evalBoxing(lm, lmIso, h3, ms, now, out) {
+  _evalBoxing(lm, lmIso, h3, ms, now, tier, out) {
     const wRaw = lm[0];
     const w = lmIso[0];
     const sc = Math.max(0.05, Math.hypot(lmIso[9].x - w.x, lmIso[9].y - w.y, (lmIso[9].z || 0) - (w.z || 0)));
@@ -288,87 +298,144 @@ export class MotionEvaluator {
     const tx = (lmIso[8].x + lmIso[12].x) * 0.5;
     const ty = (lmIso[8].y + lmIso[12].y) * 0.5;
     const tz = ((lmIso[8].z || 0) + (lmIso[12].z || 0)) * 0.5;
-    const jawGap = Math.hypot(lmIso[4].x - tx, lmIso[4].y - ty, (lmIso[4].z || 0) - tz) / sc;
+    const jawRaw = Math.hypot(lmIso[4].x - tx, lmIso[4].y - ty, (lmIso[4].z || 0) - tz) / sc;
 
-    const topSpread = this._computeCompass(lmIso, h3);
-    const ys = HAND_TIPS.map((i) => lmIso[i].y);
-    const flatY = (Math.max(...ys) - Math.min(...ys)) / sc;
-    const vx = -(wRaw.x - this.boxState.prevX);
-    this.boxState.prevX = wRaw.x;
-
-    // Isotropic 3D finger extension (wrist -> fingertips [8,12,16,20]) normalized by palmScale3D.
-    // Extended hand (SNAKE/FISH/TEETH): ~1.55-1.95; closed FIST: ~0.70-1.15.
+    const topRaw = this._computeCompass(lmIso, h3);
     const f4 = [8, 12, 16, 20];
     let extSum = 0;
     for (const i of f4) {
       extSum += Math.hypot(lmIso[i].x - w.x, lmIso[i].y - w.y, (lmIso[i].z || 0) - (w.z || 0));
     }
-    const ext = (extSum * 0.25) / sc;
+    const extRaw = (extSum * 0.25) / sc;
 
-    // Raw-space Y for floor rail height threshold (matches rendered stage rail)
-    const isLow = wRaw.y >= this.restCenter.y + 0.14;
-    const isFlatShield = isLow && (flatY < 0.34 || wRaw.y >= this.restCenter.y + 0.22);
+    // EMA smoothing cuts real iPad MediaPipe jitter (jaw=0.077) down ~3x with minimal lag!
+    const alpha = 0.35;
+    if (!this.boxSmooth) {
+      this.boxSmooth = { jaw: jawRaw, top: topRaw, ext: extRaw };
+    } else {
+      this.boxSmooth.jaw += alpha * (jawRaw - this.boxSmooth.jaw);
+      this.boxSmooth.top += alpha * (topRaw - this.boxSmooth.top);
+      this.boxSmooth.ext += alpha * (extRaw - this.boxSmooth.ext);
+    }
+    const jawGap = this.boxSmooth.jaw;
+    const topSpread = this.boxSmooth.top;
+    const ext = this.boxSmooth.ext;
 
-    // Hysteretic shape classification (FIST gate eliminates closed-hand SNAKE/FISH false fires!)
+    // Wrist -> middle MCP mirrored angle for FIST rotational flick (Roll Forward / Backward)
+    const ang = Math.atan2(lmIso[9].y - w.y, -(lmIso[9].x - w.x));
+    let dAng = 0;
+    if (this.boxState.prevAng !== null) {
+      dAng = ang - this.boxState.prevAng;
+      while (dAng > Math.PI) dAng -= Math.PI * 2;
+      while (dAng < -Math.PI) dAng += Math.PI * 2;
+    }
+    this.boxState.prevAng = ang;
+    this.boxState.ang = ang;
+    this.boxState.dAng = dAng;
+
+    const vx = -(wRaw.x - this.boxState.prevX);
+    this.boxState.prevX = wRaw.x;
+
+    // Real-data calibrated shape classification (35k frames):
+    //   FIST:  ext p50=1.10 (most rotation-stable invariant!)
+    //   FISH:  jaw p50=0.21, ext p50=1.41
+    //   SNAKE: jaw p50=0.60 [0.55..0.66], ext p50=1.77
+    //   TEETH: jaw p50=0.82 [0.74..1.07], ext p50=1.94
+    //   STAR:  wide open 5-finger palm (full tier only -> JUMP!)
+    // Note: FLAT_SHIELD (FLAT · L) removed — unreliable invariant.
     const prevShape = this.boxState.shape;
     const fistEnter = ext < 1.24;
     const fistStay = prevShape === "FIST" && ext < 1.38;
-    const isFist = !isFlatShield && (fistEnter || fistStay);
+    const isFist = fistEnter || fistStay;
 
-    const fishEnter = jawGap < 0.34 && topSpread < 0.48;
-    const fishStay = prevShape === "FISH" && jawGap < 0.44 && topSpread < 0.56;
-    const isFish = !isFlatShield && !isFist && (fishEnter || fishStay);
+    const starEnter = tier === "full" && ext >= 1.68 && topSpread >= 0.50 && jawGap >= 1.05;
+    const starStay = tier === "full" && prevShape === "STARFISH" && ext >= 1.56 && topSpread >= 0.44 && jawGap >= 0.92;
+    const isStar = !isFist && (starEnter || starStay);
 
-    const teethEnter = jawGap >= 0.74;
-    const teethStay = prevShape === "TEETH" && jawGap >= 0.68;
-    const isTeeth = !isFlatShield && !isFist && !isFish && (teethEnter || teethStay);
+    const fishEnter = jawGap < 0.30 && topSpread < 0.48;
+    const fishStay = prevShape === "FISH" && jawGap < 0.40 && topSpread < 0.54;
+    const isFish = !isFist && !isStar && (fishEnter || fishStay);
 
-    const isSnakeRaw = !isFlatShield && !isFist && !isFish && !isTeeth && topSpread < 0.42;
+    // Wide deadband between SNAKE (<=0.68) and TEETH (>=0.80) kills real 0.077 jitter oscillation!
+    const teethEnter = jawGap >= 0.80;
+    const teethStay = prevShape === "TEETH" && jawGap >= 0.66;
+    const isTeeth = !isFist && !isStar && !isFish && (teethEnter || teethStay);
 
-    const rawShape = isFlatShield ? "FLAT_SHIELD"
-      : isFist ? "FIST"
+    const isSnakeRaw = !isFist && !isStar && !isFish && !isTeeth && jawGap <= 0.70 && topSpread < 0.42;
+
+    const rawShape = isFist ? "FIST"
+      : isStar ? "STARFISH"
       : isFish ? "FISH"
       : isTeeth ? "TEETH"
       : isSnakeRaw ? "SNAKE" : "IDLE";
+
     const settled = this.boxShapeGate.push(rawShape);
-    const activeShape = isFlatShield ? "FLAT_SHIELD" : (settled === "NONE" ? rawShape : settled);
+    const activeShape = settled === "NONE" ? rawShape : settled;
 
     if (prevShape === "FISH" || prevShape === "TEETH") {
       if (activeShape !== prevShape) this.boxState.lastSpecialAt = now;
     }
-    const inSpecialSuppress = (now - this.boxState.lastSpecialAt) < 220;
+    const inSpecialSuppress = (now - this.boxState.lastSpecialAt) < 240;
     const isSnake = activeShape === "SNAKE" && !inSpecialSuppress;
 
     this.boxState.jawGap = jawGap;
     this.boxState.topSpread = topSpread;
     this.boxState.ext = ext;
-    this.boxState.flatY = flatY;
     this.boxState.dir = this.compassState.dir;
     this.boxState.shape = activeShape;
 
-    const stL = this.boxLatches.shield.update(isFlatShield, !isFlatShield, now);
-    if (stL === "fire") {
-      this.boxState.lastMove = "SHIELD";
-      out.moves.push({ id: "guard", src: "box:FLAT_SHIELD", latencyMs: Math.round(ms + 22) });
-    } else if (stL === "held") {
-      out.holdShield = true;
-      const stR = this.boxLatches.roll.update(Math.abs(vx) > 0.045, Math.abs(vx) < 0.02, now);
-      if (stR === "fire") {
-        this.boxState.lastMove = "ROLL";
-        out.moves.push({ id: "roll", src: "box:ROLL", latencyMs: Math.round(ms + 26) });
+    // Full tier: Finger Crawl (alternating index/middle stride when fingers point down/forward) -> Walk!
+    if (tier === "full" && !isStar && (this.compassState.dir === "DOWN" || (h3?.facing ?? 0) >= 0.55) && ext >= 1.15 && ext <= 1.75) {
+      const stride = (lmIso[8].y - lmIso[12].y) / sc;
+      this.boxState.stride = stride;
+      const sign = Math.abs(stride) > 0.14 ? (stride > 0 ? 1 : -1) : 0;
+      if (sign !== 0 && this.boxState.prevStrideSign !== 0 && sign !== this.boxState.prevStrideSign) {
+        const stW = this.boxLatches.walk.update(true, false, now);
+        this.boxLatches.walk.update(false, true, now + 1);
+        if (stW === "fire") {
+          const mv = this.compassState.dx < -0.18 ? "walk_l" : "walk_r";
+          this.boxState.lastMove = MOVES[mv].name;
+          out.moves.push({ id: mv, src: `box:CRAWL_${mv === "walk_r" ? "R" : "L"}`, latencyMs: Math.round(ms + 18) });
+        }
       }
+      if (sign !== 0) this.boxState.prevStrideSign = sign;
     }
-    if (isFlatShield) return;
+
+    // Standard + Full tier: FIST Rotational Flick -> Roll Forward / Roll Backward!
     if (activeShape === "FIST") {
-      // Closed FIST is a clean neutral/rest state — blocks all accidental SNAKE/FISH/TEETH fires!
+      if (tier !== "compact") {
+        const stRF = this.boxLatches.roll_f.update(dAng > 0.22, Math.abs(dAng) < 0.08, now);
+        const stRB = this.boxLatches.roll_b.update(dAng < -0.22, Math.abs(dAng) < 0.08, now);
+        if (stRF === "fire") {
+          this.boxState.lastMove = "ROLL →";
+          out.moves.push({ id: "roll_f", src: "box:FIST_ROLL_F", latencyMs: Math.round(ms + 22) });
+        } else if (stRB === "fire") {
+          this.boxState.lastMove = "ROLL ←";
+          out.moves.push({ id: "roll_b", src: "box:FIST_ROLL_B", latencyMs: Math.round(ms + 22) });
+        }
+      }
+      // Closed FIST blocks all accidental SNAKE/FISH/TEETH fires!
       this.boxLatches.a.update(false, true, now);
       this.boxLatches.z.update(false, true, now);
       this.boxLatches.b.update(false, true, now);
       this.boxLatches.smash.update(false, true, now);
+      this.boxLatches.jump.update(false, true, now);
       return;
     }
 
-    const stZ = this.boxLatches.z.update(activeShape === "FISH", jawGap > 0.44, now);
+    // Full tier: Open-palm STARFISH -> JUMP!
+    if (activeShape === "STARFISH") {
+      const stJ = this.boxLatches.jump.update(true, false, now);
+      if (stJ === "fire") {
+        this.boxState.lastMove = "JUMP ★";
+        out.moves.push({ id: "jump", src: "box:STARFISH_JUMP", latencyMs: Math.round(ms + 20) });
+      }
+      return;
+    } else {
+      this.boxLatches.jump.update(false, true, now);
+    }
+
+    const stZ = this.boxLatches.z.update(activeShape === "FISH", jawGap > 0.40, now);
     if (stZ === "fire") {
       this.boxState.lastSpecialAt = now;
       this.boxState.lastMove = "GRAB (Z)";
@@ -376,7 +443,7 @@ export class MotionEvaluator {
       return;
     }
 
-    const stB = this.boxLatches.b.update(activeShape === "TEETH", jawGap < 0.62, now);
+    const stB = this.boxLatches.b.update(activeShape === "TEETH", jawGap < 0.66, now);
     if (stB === "fire") {
       this.boxState.lastSpecialAt = now;
       const mv = this.compassState.dir === "UP" ? "upper"
@@ -492,7 +559,7 @@ export class MotionEvaluator {
     }
   }
 
-  evaluateHands(hands, { appMode, coordMode, pinchThresh, zoneGain, aspect = 1.0, ms = 0, now = 0 }) {
+  evaluateHands(hands, { appMode, coordMode, pinchThresh, zoneGain, aspect = 1.0, tier = "standard", ms = 0, now = 0 }) {
     const out = { moves: [], heldBlocks: [], holdShield: false, sealChanged: false, facing: null, degenerate: false };
     if (!hands || !hands[0]) {
       this.resetHandPresence();
@@ -526,7 +593,7 @@ export class MotionEvaluator {
 
     if (appMode === "boxing") {
       this.updateRestCenter(lm[0]);
-      this._evalBoxing(lm, lmIso, h3, ms, now, out);
+      this._evalBoxing(lm, lmIso, h3, ms, now, tier, out);
       return out;
     }
 

@@ -35,7 +35,7 @@ const pushWin = (st, v) => {
 };
 
 function curVersion() {
-  return (typeof window !== "undefined" && window.SMASH_VERSION) || "5.2.0";
+  return (typeof window !== "undefined" && window.SMASH_VERSION) || "5.3.0";
 }
 
 function emptyBoxing() {
@@ -45,6 +45,7 @@ function emptyBoxing() {
     unstable: {},     // "A->B": count where dwell in A < 180ms
     dwellMs: {},      // per shape: { n, ema, min, max }
     jitter: { n: 0, jaw: 0, top: 0, ext: 0 }, // steady-hold |Δ| EMA
+    realFrames: [],   // bounded raw scalar frames (max 1200) for offline modeling
   };
 }
 
@@ -297,8 +298,37 @@ class TelemetryStore {
       pushCap(s.ext, ex);
       if (Number.isFinite(facing)) pushCap(s.fac, facing);
       s.n++;
+
+      // Rich offline-modeling ring (max 1200 frames, compact tuples)
+      if (!Array.isArray(b.realFrames)) b.realFrames = [];
+      b.realFrames.push([
+        Math.round(nowMs),
+        shape,
+        Number(j.toFixed(3)),
+        Number(tp.toFixed(3)),
+        Number(ex.toFixed(3)),
+        Number((facing ?? 0).toFixed(2)),
+        Number((boxState.ang ?? 0).toFixed(2)),
+        Number((boxState.dAng ?? 0).toFixed(2)),
+        boxState.dir || "CENTER",
+      ]);
+      if (b.realFrames.length > 1200) b.realFrames.shift();
     }
     this._scheduleSave();
+  }
+
+  exportDataset(extra = {}) {
+    this._flush();
+    return JSON.stringify({
+      version: curVersion(),
+      exportedAt: new Date().toISOString(),
+      viewport: typeof window !== "undefined" ? `${window.innerWidth}x${window.innerHeight}` : "-",
+      meta: extra,
+      schema: ["tMs", "shape", "jaw", "top", "ext", "facing", "ang", "dAng", "dir"],
+      boxing: this.data.boxing,
+      mpMs: this.data.mpMs,
+      triggers: this.data.triggers,
+    }, null, 2);
   }
 
   totalFires() {
