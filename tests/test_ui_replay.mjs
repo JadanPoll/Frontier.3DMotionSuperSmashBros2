@@ -263,4 +263,52 @@ test("Holding closed FIST fires zero SNAKE/FISH/TEETH moves", () => {
   assert.equal(fired.length, 0, `Expected ZERO moves while holding FIST, got [${fired}]`);
 });
 
+test("Transition instability model sweep across noisy morph trajectories", () => {
+  let seed = 1337;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const gauss = () => (rand() + rand() + rand() - 1.5) * 1.15;
+  const aspect = 480 / 640;
+
+  const morphLm = (a, b, t) => a.map((p, i) => ({
+    x: p.x + (b[i].x - p.x) * t + gauss() * 0.004,
+    y: (p.y + (b[i].y - p.y) * t + gauss() * 0.004) / aspect,
+    z: p.z + (b[i].z - p.z) * t + gauss() * 0.006,
+  }));
+
+  const pairs = [
+    ["FISH->TEETH", NAMED_POSES.fish,  NAMED_POSES.teeth, "SNAKE"],
+    ["TEETH->FISH", NAMED_POSES.teeth, NAMED_POSES.fish,  "SNAKE"],
+    ["FIST->TEETH", NAMED_POSES.fist,  NAMED_POSES.teeth, "SNAKE"],
+    ["FIST->FISH",  NAMED_POSES.fist,  NAMED_POSES.fish,  "SNAKE"],
+  ];
+
+  console.log("\n  Transition instability sweep (25 noisy morphs/pair, aspect=0.75):");
+  for (const [label, fromPose, toPose, ghostShape] of pairs) {
+    let ghostFires = 0;
+    const trials = 25;
+    for (let tr = 0; tr < trials; tr++) {
+      const ev = new MotionEvaluator();
+      const rot = (rand() * 2 - 1) * Math.PI;
+      const tiltY = (rand() * 2 - 1) * 35 * (Math.PI / 180);
+      const lmA = buildArticulatedHand({ ...fromPose, rot, tiltY, wx: 0.50, wy: 0.48 });
+      const lmB = buildArticulatedHand({ ...toPose,   rot, tiltY, wx: 0.50, wy: 0.48 });
+      let now = 0;
+      const step = (lm) => {
+        now += 16;
+        const r = ev.evaluateHands([lm], { appMode: "boxing", coordMode: "compass", aspect, now });
+        if (r.moves.some((m) => m.src.startsWith(`box:${ghostShape}`))) ghostFires++;
+      };
+      for (let i = 0; i < 6; i++) step(morphLm(lmA, lmA, 0));
+      for (let i = 1; i <= 6; i++) step(morphLm(lmA, lmB, i / 6)); // ~96ms physical transition
+      for (let i = 0; i < 6; i++) step(morphLm(lmB, lmB, 0));
+    }
+    const rate = (ghostFires / trials) * 100;
+    console.log(`    ${label.padEnd(12)} | ghost ${ghostShape} fires: ${ghostFires}/${trials} (${rate.toFixed(1)}%)`);
+    assert.ok(rate <= 25, `${label} ghost ${ghostShape} rate too high: ${rate.toFixed(1)}%`);
+  }
+});
+
 console.log(`\nRan ${passed} JS replay tests — ALL OK (clips available: ${Object.keys(REPLAY_CLIPS).length})`);

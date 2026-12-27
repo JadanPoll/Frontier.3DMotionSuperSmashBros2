@@ -35,7 +35,17 @@ const pushWin = (st, v) => {
 };
 
 function curVersion() {
-  return (typeof window !== "undefined" && window.SMASH_VERSION) || "5.1.0";
+  return (typeof window !== "undefined" && window.SMASH_VERSION) || "5.2.0";
+}
+
+function emptyBoxing() {
+  return {
+    shapes: {},       // per shape: { n, jaw: [], top: [], ext: [], fac: [] } (capped ring)
+    transitions: {},  // "A->B": count
+    unstable: {},     // "A->B": count where dwell in A < 180ms
+    dwellMs: {},      // per shape: { n, ema, min, max }
+    jitter: { n: 0, jaw: 0, top: 0, ext: 0 }, // steady-hold |Δ| EMA
+  };
 }
 
 function emptyStore(prevSummary = null) {
@@ -59,6 +69,7 @@ function emptyStore(prevSummary = null) {
     mpMs: mkWin(),
     trackMs: mkWin(),
     facing: mkWin(),
+    boxing: emptyBoxing(),
     events: [],
     logs: [],
   };
@@ -111,6 +122,7 @@ function hydrate(raw) {
     mpMs: raw.mpMs && Number.isFinite(raw.mpMs.ema) ? { ...mkWin(), ...raw.mpMs } : mkWin(),
     trackMs: raw.trackMs && Number.isFinite(raw.trackMs.ema) ? { ...mkWin(), ...raw.trackMs } : mkWin(),
     facing: raw.facing && Number.isFinite(raw.facing.ema) ? { ...mkWin(), ...raw.facing } : mkWin(),
+    boxing: raw.boxing && typeof raw.boxing === "object" ? { ...emptyBoxing(), ...raw.boxing } : emptyBoxing(),
     triggers: { ...(raw.triggers || {}) },
     heldBlocked: { ...(raw.heldBlocked || {}) },
     byMode: { ...(raw.byMode || {}) },
@@ -237,12 +249,67 @@ class TelemetryStore {
     this._scheduleSave();
   }
 
+  recordBoxingSample(boxState, facing, nowMs = performance.now()) {
+    if (!boxState || !boxState.shape) return;
+    if (!this.data.boxing) this.data.boxing = emptyBoxing();
+    const b = this.data.boxing;
+    const shape = boxState.shape;
+    const j = boxState.jawGap, tp = boxState.topSpread, ex = boxState.ext ?? 1.7;
+    if (!Number.isFinite(j) || !Number.isFinite(tp) || !Number.isFinite(ex)) return;
+
+    // 1. Track transitions & short-dwell instability (< 180ms bounce/pass-through)
+    if (this._lastBoxShape && this._lastBoxShape !== shape) {
+      const dwell = Math.max(0, nowMs - (this._lastBoxChangeAt ?? nowMs));
+      const key = `${this._lastBoxShape}->${shape}`;
+      b.transitions[key] = (b.transitions[key] || 0) + 1;
+      if (dwell < 180) b.unstable[key] = (b.unstable[key] || 0) + 1;
+      if (!b.dwellMs[this._lastBoxShape]) b.dwellMs[this._lastBoxShape] = mkWin();
+      pushWin(b.dwellMs[this._lastBoxShape], dwell);
+      this._lastBoxChangeAt = nowMs;
+    } else if (!this._lastBoxShape) {
+      this._lastBoxChangeAt = nowMs;
+    } else if (this._prevBoxVals) {
+      // 2. Steady-hold empirical jitter EMA (|Δjaw|, |Δtop|, |Δext|)
+      const a = 0.05;
+      const dj = Math.abs(j - this._prevBoxVals.j);
+      const dt = Math.abs(tp - this._prevBoxVals.tp);
+      const de = Math.abs(ex - this._prevBoxVals.ex);
+      if (b.jitter.n === 0) {
+        b.jitter.jaw = dj; b.jitter.top = dt; b.jitter.ext = de;
+      } else {
+        b.jitter.jaw += a * (dj - b.jitter.jaw);
+        b.jitter.top += a * (dt - b.jitter.top);
+        b.jitter.ext += a * (de - b.jitter.ext);
+      }
+      b.jitter.n++;
+    }
+    this._lastBoxShape = shape;
+    this._prevBoxVals = { j, tp, ex };
+
+    // 3. Downsampled bounded ring per shape (every 4th frame, max 60 samples/shape)
+    this._boxSampleTick = (this._boxSampleTick || 0) + 1;
+    if (this._boxSampleTick % 4 === 0) {
+      if (!b.shapes[shape]) b.shapes[shape] = { n: 0, jaw: [], top: [], ext: [], fac: [] };
+      const s = b.shapes[shape];
+      const pushCap = (arr, v) => { arr.push(Number(v.toFixed(3))); if (arr.length > 60) arr.shift(); };
+      pushCap(s.jaw, j);
+      pushCap(s.top, tp);
+      pushCap(s.ext, ex);
+      if (Number.isFinite(facing)) pushCap(s.fac, facing);
+      s.n++;
+    }
+    this._scheduleSave();
+  }
+
   totalFires() {
     return Object.values(this.data.triggers).reduce((a, b) => a + b, 0);
   }
 
   reset() {
     this.data = emptyStore();
+    this._lastBoxShape = null;
+    this._lastBoxChangeAt = null;
+    this._prevBoxVals = null;
     this._flush();
   }
 
@@ -261,6 +328,12 @@ class TelemetryStore {
         .replaceAll("compass:", "c:").replaceAll("zone:", "z:").replaceAll("radial:", "r:")
         .replaceAll(" · ", "/");
 
+    const pct = (arr, q) => {
+      if (!arr || !arr.length) return "-";
+      const s = [...arr].sort((a, b) => a - b);
+      return s[Math.min(s.length - 1, Math.floor(q * s.length))].toFixed(2);
+    };
+
     const dr = d.totalTicks ? ((d.degenFrames / d.totalTicks) * 100).toFixed(1) : "0";
     const detR = d.mpFrames ? Math.round((d.mpDetections / d.mpFrames) * 100) : 0;
     const lines = [
@@ -277,6 +350,22 @@ class TelemetryStore {
       `MODE(fr/f/dg/hb): ${Object.entries(d.byMode).map(([k, v]) => `${shortTag(k)}:${v.frames}/${v.fires}/${v.degen}/${v.heldBlocked}`).join(" ") || "-"}`,
       `SRC: ${fmtMap(d.bySource)}`
     );
+    const bx = d.boxing;
+    if (bx && Object.keys(bx.shapes || {}).length) {
+      const dist = Object.entries(bx.shapes).map(([k, s]) =>
+        `${k}(n=${s.n}):j[${pct(s.jaw, 0.1)}/${pct(s.jaw, 0.5)}/${pct(s.jaw, 0.9)}] t[${pct(s.top, 0.5)}] e[${pct(s.ext, 0.1)}/${pct(s.ext, 0.5)}/${pct(s.ext, 0.9)}] f[${pct(s.fac, 0.5)}]`
+      );
+      lines.push(`BOX-DIST(p10/p50/p90): ${dist.join(" | ")}`);
+      if (bx.jitter && bx.jitter.n) {
+        lines.push(`JITTER(|Δ|): n=${bx.jitter.n} jaw=${bx.jitter.jaw.toFixed(3)} top=${bx.jitter.top.toFixed(3)} ext=${bx.jitter.ext.toFixed(3)}`);
+      }
+      if (Object.keys(bx.transitions || {}).length) {
+        lines.push(`TRANS: ${fmtMap(bx.transitions)}`);
+      }
+      if (Object.keys(bx.unstable || {}).length) {
+        lines.push(`INSTAB(<180ms): ${fmtMap(bx.unstable)}`);
+      }
+    }
     if (d.events.length) {
       let prevT = d.events[0].t;
       const evs = d.events.map((e, i) => {

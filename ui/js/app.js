@@ -243,6 +243,7 @@ function processInput(now, dtMs) {
     });
     applyEvalResult(res);
     if (appMode === "jutsu") updateSealHud();
+    if (appMode === "boxing" && res) telemetry.recordBoxingSample(evaluator.boxState, res.facing, now);
   } else {
     liveHandsLm = [];
     evaluator.resetHandPresence();
