@@ -63,6 +63,7 @@
         <span class="mono muted"><span id="modeBadge">sim</span> · <strong id="trackMs" style="color:var(--ok)">0.00ms</strong></span>
       </div>
       <div class="row">
+        <button id="restBtn" class="btn" title="Zero relaxed hand as personal neutral">◎ Rest</button>
         <button id="videoToggleBtn" class="btn icon" title="Toggle raw video underlay">👁</button>
         <button id="autoBtn" class="btn" title="Auto-calibrate with MediaPipe Hands">✨ Auto</button>
         <button id="camBtn" class="btn icon" title="Toggle live webcam">📷</button>
@@ -267,7 +268,7 @@
       const flick = Number($("flickSpd").value);
       const pts = { thumb: th, index: ix, middle: md, ring: rg };
       const scale = Math.max(40, Math.hypot(ix.x - md.x, ix.y - md.y));
-      const res = evaluateFingerCoords(coordMode, pts, { pinchPx, scale, hand3d: latestHand3d });
+      const res = evaluateFingerCoords(coordMode, pts, { pinchPx, scale, hand3d: latestHand3d, neutral: window._personalNeutral || null });
 
       // Hysteresis exit conditions prevent jitter flicker & hold-spam!
       const exitA = !res.active.A && (coordMode !== "pinch" || Math.hypot(th.x - ix.x, th.y - ix.y) > pinchPx * 1.25);
@@ -351,36 +352,66 @@
         }
       }
 
-      // Coordinate-specific visual geometry cue!
+      // Coordinate-specific visual geometry cue + continuous approach glow!
+      const prog = res.progress || 0;
+      const anyHeld = latches.A.latched || latches.B.latched;
       if (coordMode === "pinch") {
-        // Dotted threshold circle directly around Thumb
+        // Inner solid/brightening FIRE ring + outer dashed amber RE-ARM ring when latched!
         vctx.save();
-        vctx.setLineDash([5, 5]);
-        vctx.strokeStyle = "rgba(56,189,248,0.5)";
-        vctx.lineWidth = 2;
+        vctx.strokeStyle = anyHeld ? "#f59e0b" : `rgba(56,189,248,${0.35 + prog * 0.65})`;
+        vctx.lineWidth = 2 + prog * 2.5;
         vctx.beginPath(); vctx.arc(th.x, th.y, pinchPx, 0, Math.PI * 2); vctx.stroke();
+        if (anyHeld) {
+          vctx.setLineDash([6, 5]);
+          vctx.strokeStyle = "rgba(245,158,11,0.75)";
+          vctx.lineWidth = 2;
+          vctx.beginPath(); vctx.arc(th.x, th.y, pinchPx * 1.25, 0, Math.PI * 2); vctx.stroke();
+        }
         vctx.restore();
         [ix, md, rg].forEach((f) => {
+          const dist = Math.hypot(th.x - f.x, th.y - f.y);
+          const near = Math.max(0, Math.min(1, 1 - (dist - pinchPx) / (pinchPx * 1.4)));
           vctx.beginPath(); vctx.moveTo(th.x, th.y); vctx.lineTo(f.x, f.y);
-          vctx.strokeStyle = f.hex; vctx.globalAlpha = 0.45; vctx.lineWidth = 2; vctx.stroke(); vctx.globalAlpha = 1;
+          vctx.strokeStyle = anyHeld && dist < pinchPx * 1.25 ? "#f59e0b" : f.hex;
+          vctx.globalAlpha = 0.25 + near * 0.75;
+          vctx.lineWidth = 2 + near * 4;
+          if (anyHeld && dist < pinchPx * 1.25) vctx.setLineDash([5, 4]);
+          vctx.stroke();
+          vctx.setLineDash([]); vctx.globalAlpha = 1;
         });
       } else if (coordMode === "chain_angle") {
-        // Glowing 2-segment chain: Index -> Middle -> Thumb
-        vctx.strokeStyle = "#f59e0b"; vctx.lineWidth = 4;
+        // Glowing 2-segment chain: Index -> Middle -> Thumb (thickens as angle nears fire zone!)
+        vctx.strokeStyle = anyHeld ? "#f59e0b" : (prog > 0.75 ? "#22c55e" : "#38bdf8");
+        vctx.lineWidth = 2.5 + prog * 4;
         vctx.beginPath(); vctx.moveTo(ix.x, ix.y); vctx.lineTo(md.x, md.y); vctx.lineTo(th.x, th.y); vctx.stroke();
-        vctx.font = "700 13px ui-monospace,monospace"; vctx.fillStyle = "#f59e0b";
+        vctx.font = "700 13px ui-monospace,monospace"; vctx.fillStyle = vctx.strokeStyle;
         vctx.fillText(`${Math.round(res.angleDeg || 0)}°`, md.x + 14, md.y - 12);
       } else if (coordMode === "rank_height") {
-        // Horizontal mean baseline across Index / Mid / Ring
+        // Horizontal mean baseline across Index / Mid / Ring + glowing height delta bars
         const meanY = (ix.y + md.y + rg.y) / 3;
         vctx.save();
         vctx.setLineDash([6, 4]); vctx.strokeStyle = "rgba(241,245,249,0.4)"; vctx.lineWidth = 2;
         vctx.beginPath(); vctx.moveTo(ix.x - 45, meanY); vctx.lineTo(rg.x + 45, meanY); vctx.stroke();
         vctx.restore();
         [ix, md, rg].forEach((f) => {
-          vctx.strokeStyle = f.hex; vctx.lineWidth = 3;
+          const lift = Math.max(0, Math.min(1, (meanY - f.y) / 60));
+          vctx.strokeStyle = f.hex;
+          vctx.globalAlpha = 0.35 + lift * 0.65;
+          vctx.lineWidth = 2.5 + lift * 4.5;
           vctx.beginPath(); vctx.moveTo(f.x, meanY); vctx.lineTo(f.x, f.y); vctx.stroke();
+          vctx.globalAlpha = 1;
         });
+      }
+
+      // Distinct degenerate/edge-on visual glyph (pulsing red ⊥)
+      if (res.degenerate) {
+        const cx = (th.x + ix.x + md.x + rg.x) / 4, cy = (th.y + ix.y + md.y + rg.y) / 4;
+        vctx.save();
+        vctx.strokeStyle = "#ef4444"; vctx.lineWidth = 3;
+        vctx.beginPath(); vctx.arc(cx, cy, 24 + Math.sin(performance.now() * 0.015) * 4, 0, Math.PI * 2); vctx.stroke();
+        vctx.font = "800 18px ui-monospace,monospace"; vctx.fillStyle = "#ef4444"; vctx.textAlign = "center";
+        vctx.fillText("⊥", cx, cy + 6);
+        vctx.restore();
       }
 
       // Landmark nodes
@@ -608,6 +639,23 @@
         );
       });
     }
+
+    $("restBtn").onclick = () => {
+      const [th, ix, md, rg] = DOTS;
+      const scale = Math.max(40, Math.hypot(ix.x - md.x, ix.y - md.y));
+      const avgIdx = (md.y + rg.y) * 0.5;
+      const avgMid = (ix.y + rg.y) * 0.5;
+      const avgRng = (ix.y + md.y) * 0.5;
+      window._personalNeutral = {
+        rankOffsets: {
+          A: (avgIdx - ix.y) / scale,
+          B: (avgMid - md.y) / scale,
+          L: (avgRng - rg.y) / scale,
+        },
+      };
+      $("restBtn").classList.add("live");
+      logCause("Rest zeroed! All lifts measured from your hand.", "var(--ok)");
+    };
 
     renderPresets();
     renderChips();

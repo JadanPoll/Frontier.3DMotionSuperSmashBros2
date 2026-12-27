@@ -164,31 +164,35 @@ export function evaluateFingerCoords(mode, pts, opts = {}) {
   // pts: { thumb, index, middle, ring } in normalized screen or world coords (y down).
   const { thumb, index, middle, ring } = pts;
   const scale = Math.max(1e-4, opts.scale || Math.hypot(index.x - middle.x, index.y - middle.y) || 0.15);
+  const clamp01 = (v) => Math.max(0, Math.min(1, v));
 
   if (mode === "rank_height") {
     const margin = opts.heightMargin ?? 0.38;
+    const baseOff = opts.neutral?.rankOffsets || { A: 0, B: 0, L: 0 };
     const avgIdx = (middle.y + ring.y) * 0.5;
     const avgMid = (index.y + ring.y) * 0.5;
     const avgRng = (index.y + middle.y) * 0.5;
-    // Lower y = higher on screen.
+    // Lower y = higher on screen; subtract user's resting offsets if calibrated.
     const scores = {
-      A: (avgIdx - index.y) / scale,
-      B: (avgMid - middle.y) / scale,
-      L: (avgRng - ring.y) / scale,
+      A: (avgIdx - index.y) / scale - baseOff.A,
+      B: (avgMid - middle.y) / scale - baseOff.B,
+      L: (avgRng - ring.y) / scale - baseOff.L,
     };
     const sorted = Object.entries(scores).sort((a, b) => b[1] - a[1]);
     const [topKey, topVal] = sorted[0];
-    const snr = topVal - sorted[1][1];
+    const boundaryMargin = Math.max(0.01, Math.abs(topVal - margin));
+    const active = {
+      A: topKey === "A" && topVal >= margin,
+      B: topKey === "B" && topVal >= margin,
+      L: topKey === "L" && topVal >= margin,
+    };
     return {
       mode,
       scores,
-      active: {
-        A: topKey === "A" && topVal >= margin,
-        B: topKey === "B" && topVal >= margin,
-        L: topKey === "L" && topVal >= margin,
-      },
-      metric: { label: `${topKey} Δy`, value: topVal, margin: snr },
-      degenerate: snr < 0.08,
+      active,
+      progress: clamp01(topVal / margin),
+      metric: { label: `${topKey} Δy`, value: topVal, margin: boundaryMargin },
+      degenerate: Math.abs(topVal - sorted[1][1]) < 0.08 && topVal >= margin * 0.65,
     };
   }
 
@@ -201,21 +205,27 @@ export function evaluateFingerCoords(mode, pts, opts = {}) {
     const den = l1 * l2;
     const deg = den < 1e-6 ? 0 : Math.acos(Math.max(-1, Math.min(1, (v1[0] * v2[0] + v1[1] * v2[1]) / den))) * (180 / Math.PI);
     const degenerate = l1 / scale < 0.25 || l2 / scale < 0.25;
+    // Generous NONE deadzone (>=118 deg) so a relaxed open hand never fires Shield by accident!
+    const active = {
+      A: !degenerate && deg < 62,
+      B: !degenerate && deg >= 62 && deg < 118,
+      L: false,
+    };
+    const progress = deg < 118 ? clamp01((145 - deg) / 60) : clamp01((180 - deg) / 62);
+    const distToBound = Math.min(Math.abs(deg - 62), Math.abs(deg - 118));
     return {
       mode,
       angleDeg: deg,
-      active: {
-        A: !degenerate && deg < 65,
-        B: !degenerate && deg >= 65 && deg < 115,
-        L: !degenerate && deg >= 140,
-      },
-      metric: { label: "Chain ∠", value: deg, margin: Math.min(l1, l2) / scale },
+      active,
+      progress: degenerate ? 0 : progress,
+      metric: { label: "Chain ∠", value: deg, margin: Math.max(1, distToBound) },
       degenerate,
     };
   }
 
   if (mode === "curl_3d" && opts.hand3d) {
     const h = opts.hand3d;
+    const minCurl = Math.min(h.curls.index, h.curls.middle, h.curls.ring);
     return {
       mode,
       curls: h.curls,
@@ -225,6 +235,7 @@ export function evaluateFingerCoords(mode, pts, opts = {}) {
         B: !h.degenerate && h.curls.middle < 110,
         L: !h.degenerate && h.curls.ring < 110,
       },
+      progress: clamp01((165 - minCurl) / 55),
       metric: { label: "Palm |n·z|", value: h.facing, margin: h.facing },
       degenerate: h.degenerate,
     };
@@ -233,28 +244,36 @@ export function evaluateFingerCoords(mode, pts, opts = {}) {
   // Default: "pinch" distance (3D palm-normalized if hand3d present, else 2D)
   if (opts.hand3d) {
     const p = opts.hand3d.pinches3D;
+    const minP = Math.min(p.index, p.middle, p.ring);
+    const thresh = 0.42;
     return {
       mode: "pinch",
       distances: p,
       active: {
-        A: !opts.hand3d.degenerate && p.index < 0.42,
-        B: !opts.hand3d.degenerate && p.middle < 0.42,
-        L: !opts.hand3d.degenerate && p.ring < 0.42,
+        A: !opts.hand3d.degenerate && p.index < thresh,
+        B: !opts.hand3d.degenerate && p.middle < thresh,
+        L: !opts.hand3d.degenerate && p.ring < thresh,
       },
-      metric: { label: "Palm |n·z|", value: opts.hand3d.facing, margin: opts.hand3d.facing },
+      progress: clamp01((0.95 - minP) / (0.95 - thresh)),
+      metric: { label: "Palm |n·z|", value: opts.hand3d.facing, margin: Math.max(0.01, Math.abs(minP - thresh)) },
       degenerate: opts.hand3d.degenerate,
     };
   }
-  const pxThresh = opts.pinchPx ?? 42;
+  const pxThresh = opts.pinchPx ?? 46;
   const dA = Math.hypot(thumb.x - index.x, thumb.y - index.y);
   const dB = Math.hypot(thumb.x - middle.x, thumb.y - middle.y);
   const dL = Math.hypot(thumb.x - ring.x, thumb.y - ring.y);
+  const minD = Math.min(dA, dB, dL);
+  // True boundary margin: distance to nearest active pinch threshold (not |dA - dB| when both are idle!)
+  const boundMargin = Math.max(1, Math.abs(minD - pxThresh));
+  const nearTie = Math.abs(dA - dB) < 8 && (dA < pxThresh * 1.15 || dB < pxThresh * 1.15);
   return {
     mode: "pinch",
     distances: { A: dA, B: dB, L: dL },
     active: { A: dA < pxThresh, B: dB < pxThresh, L: dL < pxThresh },
-    metric: { label: "Min dist", value: Math.min(dA, dB, dL), margin: Math.abs(dA - dB) },
-    degenerate: Math.abs(dA - dB) < 8 && (dA < pxThresh || dB < pxThresh),
+    progress: clamp01((pxThresh * 2.4 - minD) / (pxThresh * 1.4)),
+    metric: { label: "Min dist", value: minD, margin: boundMargin },
+    degenerate: nearTie,
   };
 }
 
