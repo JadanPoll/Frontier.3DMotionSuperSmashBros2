@@ -897,9 +897,17 @@
       compassState.dx = mag > 0.01 ? dx / mag : 0;
       compassState.dy = mag > 0.01 ? dy / mag : 0;
 
-      if (mag < 0.72) compassState.dir = "CENTER";
-      else if (Math.abs(dx) >= Math.abs(dy)) compassState.dir = dx > 0 ? "RIGHT" : "LEFT";
-      else compassState.dir = dy > 0 ? "DOWN" : "UP";
+      // Hysteretic fist vs extended gate: closed fist hovers ~0.65-0.88 palmScale,
+      // extended hand/spear is ~1.4-1.9. Never let a closed fist flicker into UP/RIGHT!
+      const wasCenter = compassState.dir === "CENTER";
+      const inCenter = wasCenter ? (mag < 1.18) : (mag < 0.92);
+      if (inCenter) {
+        compassState.dir = "CENTER";
+      } else {
+        const ax = Math.abs(dx), ay = Math.abs(dy);
+        if (ax >= ay * 1.12) compassState.dir = dx > 0 ? "RIGHT" : "LEFT";
+        else if (ay >= ax * 1.12) compassState.dir = dy > 0 ? "DOWN" : "UP";
+      }
 
       // Fingertip cohesion (distance from their OWN centroid — separates Spear/Bunched from Fan/Spread!)
       let sumD = 0;
