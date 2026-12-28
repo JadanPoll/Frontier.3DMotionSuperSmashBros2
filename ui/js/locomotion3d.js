@@ -89,9 +89,10 @@ export class Locomotion3D {
     this.dashNow = dash;
     this.jumpNow = jump;
 
-    // Tilt-to-turn works with ANY hand pose (OK_RING, PEACE, neutral) outside ±14° deadzone, except FIST brake!
+    // Tilt-to-turn (±14° lockout) is bound strictly to PEACE (sprint), NOT OK_RING!
     let effTurn = turn;
-    if (hasHand && !brake) {
+    const peaceSteer = this.sprinting && hasHand;
+    if (peaceSteer) {
       const tiltTurn = okTiltToTurn(tiltDeg);
       this.tiltLocked = tiltTurn === 0;
       if (Math.abs(tiltTurn) > 0) effTurn = tiltTurn;
@@ -108,10 +109,8 @@ export class Locomotion3D {
     this.camYaw += dyaw * Math.min(1, clampDt * 7.5);
 
     const maxSpd = brake ? 0 : (crouch ? 5.4 : (this.sprinting ? 15.8 : 10.2));
-    // Natural intent: PEACE (Sprint) actually sprints forward; OK_RING cruises gently while tilt-steering!
-    const effMove = brake
-      ? 0
-      : (Math.abs(move) > 0.05 ? move : (this.sprinting ? 1.0 : (okActive ? 0.68 : 0)));
+    // PEACE sprints forward (with tilt steering); OK_RING is pulse-only (no unintended cruise/turn)!
+    const effMove = brake ? 0 : (Math.abs(move) > 0.05 ? move : (this.sprinting ? 1.0 : 0));
     this.effMove = effMove;
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
 
@@ -290,25 +289,23 @@ export class Locomotion3D {
   }
 
   _drawTiltGauge(ctx, w, h) {
-    if (!this.hasHand && !this.okActive) return;
-    const active = this.hasHand && !this.braking;
+    if (!this.hasHand) return;
+    const active = this.hasHand && this.sprinting;
     const gx = w - 74, gy = 108, rad = 34;
     ctx.save();
-    ctx.globalAlpha = active ? 1 : 0.55;
+    ctx.globalAlpha = active ? 1 : 0.52;
     ctx.fillStyle = "rgba(255,255,255,0.92)";
     ctx.strokeStyle = active ? (this.tiltLocked ? "rgba(22,163,74,0.55)" : "rgba(2,132,199,0.65)") : "rgba(15,23,42,0.18)";
     ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.arc(gx, gy, rad + 10, Math.PI, 0); ctx.lineTo(gx + rad + 10, gy + 18); ctx.lineTo(gx - rad - 10, gy + 18); ctx.closePath();
     ctx.fill(); ctx.stroke();
 
-    // Deadzone stability lock arc (±14° around straight up)
     const up = -Math.PI / 2;
     const dzRad = (DEADZONE_DEG * Math.PI) / 180;
     ctx.strokeStyle = active && this.tiltLocked ? "#16a34a" : "rgba(148,163,184,0.5)";
     ctx.lineWidth = 6;
     ctx.beginPath(); ctx.arc(gx, gy, rad, up - dzRad, up + dzRad); ctx.stroke();
 
-    // Active tilt needle
     const clamped = Math.max(-75, Math.min(75, this.tiltDeg));
     const na = up + (clamped * Math.PI) / 180;
     ctx.strokeStyle = !active ? "#64748b" : (this.tiltLocked ? "#16a34a" : "#0284c7");
@@ -319,14 +316,13 @@ export class Locomotion3D {
     ctx.font = "800 9.5px ui-monospace, monospace";
     ctx.textAlign = "center";
     ctx.fillStyle = !active ? "#64748b" : (this.tiltLocked ? "#15803d" : "#0369a1");
-    const lbl = !active ? "LOCKED" : (this.tiltLocked ? `LOCK ${Math.round(this.tiltDeg)}°` : `${this.tiltDeg > 0 ? "TURN R" : "TURN L"} ${Math.round(this.tiltDeg)}°`);
+    const lbl = !active ? "✌️ TO STEER" : (this.tiltLocked ? `LOCK ${Math.round(this.tiltDeg)}°` : `${this.tiltDeg > 0 ? "TURN R" : "TURN L"} ${Math.round(this.tiltDeg)}°`);
     ctx.fillText(lbl, gx, gy + 13);
     ctx.restore();
   }
 
   _drawIntentPanels(ctx, w, h) {
-    const py = h - 72; // clear bottom Safari/extension badges
-    // (A) READING: compact left card
+    const py = h - 72;
     ctx.save();
     ctx.fillStyle = "rgba(255,255,255,0.92)";
     ctx.strokeStyle = "rgba(15,23,42,0.18)";
@@ -356,10 +352,9 @@ export class Locomotion3D {
     ctx.roundRect(mv >= 0 ? bx + bw * 0.5 : bx + bw * 0.5 - fillW, by, Math.max(2, fillW), bh, 4);
     ctx.fill();
     ctx.fillStyle = "#475569";
-    const tState = !this.hasHand || this.braking ? "OFF" : (this.tiltLocked ? "LOCK" : "TURN");
+    const tState = !this.sprinting ? "IDLE" : (this.tiltLocked ? "LOCK" : "TURN");
     ctx.fillText(`TILT ${Math.round(this.tiltDeg || 0)}° · ${tState}`, bx + bw + 10, py + 36);
 
-    // (B) ACTION: compact 2-row chip grid kept well inside right margin
     const pw = 248;
     const ax = w - pw - 52;
     ctx.fillStyle = "rgba(255,255,255,0.92)";
@@ -376,11 +371,11 @@ export class Locomotion3D {
       ["BRAKE", this.braking, "#e11d48"],
       ["CROUCH", this.crouching, "#7e22ce"],
       ["SPRINT", this.sprinting, "#0284c7"],
-      ["CRUISE", this.okActive && !this.braking && !this.sprinting && Math.abs(this.rawMove || 0) <= 0.05, "#16a34a"],
-      ["JUMP", this.y > 0.08 || this.jumpNow, "#d97706"],
       ["TURN", Math.abs(this.turnInput || 0) > 0.05, "#0284c7"],
+      ["JUMP", this.y > 0.08 || this.jumpNow, "#d97706"],
       ["PULSE", this.pulseNow, "#16a34a"],
       ["DASH", this.dashNow, "#9333ea"],
+      ["LOCK", this.sprinting && this.tiltLocked, "#16a34a"],
     ];
     ctx.font = "800 9px ui-monospace, monospace";
     ctx.textAlign = "center";
@@ -514,7 +509,7 @@ export class Locomotion3D {
     ctx.fillText(`${this.activeSign} · ${modeTag} · SPD ${this.speed.toFixed(1)} · ★ ${this.score}`, w * 0.5, 31);
     ctx.font = "600 9.5px ui-monospace, monospace";
     ctx.fillStyle = "#475569";
-    ctx.fillText("TILT(±14°)=Turn · 👌=Cruise · ✌️=Sprint · 👆=Jump · 👊=Brake", w * 0.5, 45);
+    ctx.fillText("✌️+TILT(±14°)=Sprint & Turn · 👌=Pulse · 👆=Jump · 👊=Brake", w * 0.5, 45);
     ctx.restore();
 
     this._drawTiltGauge(ctx, w, h);
