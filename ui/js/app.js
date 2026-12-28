@@ -467,6 +467,8 @@ function renderStage(now) {
     let crouch = locoKeys.has("c");
     let pulse = locoKeys.has("e");
     let dash = locoKeys.has("q");
+    let okActive = false;
+    let tiltDeg = 0;
     let sign = "KEYS";
     const srcHand = liveP1Hand || liveHandsLm[0] || null;
     if (srcHand && now - lastSeenAt < 1200) {
@@ -475,20 +477,22 @@ function renderStage(now) {
       const m = computeDojoMetrics(lmIso);
       const matched = DOJO_GESTURES.filter((g) => g.classify(m)).map((g) => g.id);
       const w = srcHand[0];
-      // Mirrored selfie wrist joystick: left/right turns yaw, up/down moves fwd/back
+      // Mirrored selfie wrist joystick: up/down moves fwd/back, left/right steers when OK_RING isn't held
       const dx = (0.5 - w.x) * 3.0;
       const dy = (0.55 - w.y) * 3.0;
       if (Math.abs(dx) > 0.14) turn = Math.max(-1, Math.min(1, dx));
       if (Math.abs(dy) > 0.14) move = Math.max(-1, Math.min(1, dy));
+      // Z-axis wrist roll/tilt in mirrored camera plane (0° = upright, + = right, - = left)
+      tiltDeg = Math.atan2(-(lmIso[9].x - lmIso[0].x), -(lmIso[9].y - lmIso[0].y)) * (180 / Math.PI);
       if (matched.includes("PALM_BACK")) crouch = true;
       if (matched.includes("FIST")) brake = true;
       if (matched.includes("PEACE")) sprint = true;
       if (matched.includes("JUMP")) jump = true;
-      if (matched.includes("OK_RING")) pulse = true;
+      if (matched.includes("OK_RING")) { pulse = true; okActive = true; }
       if (matched.includes("ROCK") || matched.includes("SHAKA")) dash = true;
       sign = matched.join("+") || "NEUTRAL";
     }
-    loco3d.step({ dt: 1 / 60, move, turn, jump, sprint, brake, crouch, pulse, dash, sign });
+    loco3d.step({ dt: 1 / 60, move, turn, jump, sprint, brake, crouch, pulse, dash, okActive, tiltDeg, sign });
     loco3d.render(ctx, canvas.width, canvas.height, now);
     if (vision.active && !replay.active && $("pipToggle").checked && video.readyState >= 2 && video.videoWidth > 0) {
       ctx.save();
