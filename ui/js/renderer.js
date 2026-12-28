@@ -439,7 +439,7 @@ export function drawDummy(ctx, x, y, col, o, facing = 1, tNow = performance.now(
   const t = tNow * 0.001;
   const pose = o.pose || "idle";
   const dur = 24;
-  const p = o.timer > 0 ? Math.max(0, Math.min(1, 1 - o.timer / dur)) : 0; // 0 -> 1 through move
+  const p = o.attackProgress != null ? o.attackProgress : (o.timer > 0 ? Math.max(0, Math.min(1, 1 - o.timer / dur)) : 0); // 0 -> 1 through move
   const isHit = (o.hit || 0) > 0;
   const airH = Math.max(0, FLOOR_Y - y);
 

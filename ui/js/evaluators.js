@@ -127,7 +127,7 @@ export class MotionEvaluator {
     this.boxState = {
       shape: "IDLE", dir: "CENTER", jawGap: 0.5, topSpread: 0.4, ext: 1.7, tAng: 20, flatY: 1.0,
       ang: 0, dAng: 0, prevAng: null, prevStrideSign: 0, stride: 0,
-      prevX: 0.5, prevY: null, lastMove: "READY", lastSpecialAt: -Infinity,
+      prevX: null, prevY: null, lastMove: "READY", lastSpecialAt: -Infinity,
     };
     this.boxShapeGate = new VoteGate(5, 3);
     this.boxSmooth = null;
@@ -147,6 +147,7 @@ export class MotionEvaluator {
     this.boxState.shape = "IDLE";
     this.boxState.prevAng = null;
     this.boxState.prevY = null;
+    this.boxState.prevX = null;
     this.boxState.dAng = 0;
     this.boxState.prevStrideSign = 0;
     this.boxState.lastSpecialAt = -Infinity;
@@ -156,6 +157,8 @@ export class MotionEvaluator {
   }
 
   resetHandPresence() {
+    this.boxState.prevX = null;
+    this.boxState.prevY = null;
     this.pairState.active = false;
     this.pairState.rel = "NONE";
     this.imState.locked = false;
@@ -400,7 +403,7 @@ export class MotionEvaluator {
     this.boxState.ang = ang;
     this.boxState.dAng = dAng;
 
-    const vx = -(wRaw.x - this.boxState.prevX);
+    const vx = this.boxState.prevX === null ? 0 : -(wRaw.x - this.boxState.prevX);
     this.boxState.prevX = wRaw.x;
     const lift = this.boxState.prevY === null ? 0 : this.boxState.prevY - wRaw.y;
     this.boxState.prevY = wRaw.y;
@@ -522,22 +525,14 @@ export class MotionEvaluator {
     // It affects rolls only; other moves remain available while the roll animates.
     if (activeShape === "FIST") {
       if (tier !== "compact") {
+        // Wrist translation is measured in mirrored screen coordinates for both hands.
+        // A right-hand flick left therefore moves P2 left as well.
         const sinceRoll = now - (this.boxState.lastRollAt ?? -Infinity);
-        const allowRoll = sinceRoll >= 480;
-        const allowF = allowRoll;
-        const allowB = allowRoll;
-        const stRF = this.boxLatches.roll_f.update(dAng > 0.22 && allowF, Math.abs(dAng) < 0.08, now);
-        const stRB = this.boxLatches.roll_b.update(dAng < -0.22 && allowB, Math.abs(dAng) < 0.08, now);
-        if (stRF === "fire") {
-          this.boxState.lastRollDir = 1;
+        if (sinceRoll >= 480 && Math.abs(vx) > 0.025) {
+          const mv = vx > 0 ? "roll_f" : "roll_b";
           this.boxState.lastRollAt = now;
-          this.boxState.lastMove = "ROLL →";
-          out.moves.push({ id: "roll_f", src: "box:FIST_ROLL_F", latencyMs: Math.round(ms + 22) });
-        } else if (stRB === "fire") {
-          this.boxState.lastRollDir = -1;
-          this.boxState.lastRollAt = now;
-          this.boxState.lastMove = "ROLL ←";
-          out.moves.push({ id: "roll_b", src: "box:FIST_ROLL_B", latencyMs: Math.round(ms + 22) });
+          this.boxState.lastMove = MOVES[mv].name;
+          out.moves.push({ id: mv, src: `box:FIST_FLICK_${vx > 0 ? "RIGHT" : "LEFT"}`, latencyMs: Math.round(ms + 22) });
         }
       }
       // Closed FIST blocks all accidental SNAKE/FISH/TEETH fires!

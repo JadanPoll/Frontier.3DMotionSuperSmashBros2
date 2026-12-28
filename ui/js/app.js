@@ -29,7 +29,7 @@ const evaluator = new MotionEvaluator();
 const evaluatorP2 = new MotionEvaluator();
 evaluatorP2.restCenter.x = 0.28; // right side of mirrored selfie preview
 const replay = new VirtualHandPlayer();
-// Allow separate hand classifiers several camera frames to report a mirrored attack.
+// Timings in milliseconds: startup and active duration.
 const COMBAT_TIMING = {
   jab: [60, 120], ftilt: [85, 130], utilt: [85, 130], dtilt: [80, 130],
   grab: [90, 120], fsmash: [130, 140], upper: [90, 150],
@@ -44,6 +44,8 @@ let botMs = 220;
 let combo = 0;
 let comboTimer = null;
 let hitstop = 0;
+let combatTime = 0;
+let physicsAccumulator = 0;
 let shake = 0;
 let lastLoopMs = performance.now();
 let liveHandsLm = [];
@@ -98,17 +100,18 @@ function spawnSparks(x, y, col, count = 16) {
 
 // Resolve both attacks from the same snapshot so neither player wins by update order.
 function queueAttackIntent(side, resolve, minimumDelayMs = 0) {
-  if (!(appMode === "boxing" && liveP1Hand && liveP2Hand)) {
+  if (!(appMode === "boxing" && autoTwoP)) {
     if (minimumDelayMs > 0) setTimeout(resolve, minimumDelayMs); else resolve();
     return true;
   }
   const fighter = side === "p1" ? state.p : state.c;
   const move = MOVES[fighter.pose];
-  const now = performance.now();
+  const now = combatTime;
   const [startup, active] = COMBAT_TIMING[move?.id] || [90, 130];
   for (const old of pendingAttackIntents) if (old.side === side) pendingAttackIntents.delete(old);
   const intent = { side, resolve, move, start: now + startup,
     end: now + startup + active, done: false };
+  fighter.attackTiming = { start: now, activeAt: intent.start, end: intent.end, recoveryEnd: intent.end + 120 };
   pendingAttackIntents.add(intent);
   return true;
 }
@@ -128,6 +131,7 @@ function tickAttacks(now) {
   const p = active.find(i => i.side === "p1"), c = active.find(i => i.side === "p2");
   if (p && c && overlaps(attackBox(p), attackBox(c))) {
     p.done = c.done = true;
+    state.p.attackTiming = state.c.attackTiming = null;
     combatDebug.outcome = "CLASH";
     sfx.play("shield");
     spawnSparks((state.p.x + state.c.x) / 2, (state.p.y + state.c.y) / 2 - 70, "#fef08a", 20);
@@ -142,9 +146,56 @@ function tickAttacks(now) {
   for (const i of contacts) { i.done = true; i.resolve(); }
   if (contacts.length === 1) {
     for (const other of pendingAttackIntents)
-      if (other.side !== contacts[0].side) other.done = true;
+      if (other.side !== contacts[0].side) {
+        other.done = true;
+        (other.side === "p1" ? state.p : state.c).attackTiming = null;
+      }
   }
   for (const i of pendingAttackIntents) if (i.done || now > i.end) pendingAttackIntents.delete(i);
+}
+
+// Movement directions are screen coordinates after the gesture mapping step.
+function applyMovement(fighter, move) {
+  if (move.shield) { fighter.shield = 42; sfx.play("shield"); return true; }
+  if (move.rollDir) { fighter.vx = move.rollDir * 22; sfx.play("shield"); return true; }
+  if (move.jump) {
+    if (fighter.y >= FLOOR_Y - 4) { fighter.vy = -15; spawnSparks(fighter.x, FLOOR_Y - 4, "#fde047", 10); }
+    sfx.play("seal"); return true;
+  }
+  if (move.walkDir) { fighter.vx = move.walkDir * 12; fighter.timer = 14; return true; }
+  if (move.dashDir) { fighter.vx = move.dashDir * 19; sfx.play("chidori"); return true; }
+  return false;
+}
+function cancelAttack(side) {
+  for (const i of pendingAttackIntents) if (i.side === side) pendingAttackIntents.delete(i);
+}
+
+function applyAttackHit(side, move, lat, customCallout, customColor) {
+  const target = side === "p1" ? state.c : state.p;
+  const direction = side === "p1" ? 1 : -1;
+  if (side === "p1" && !autoTwoP && lat >= botMs) {
+    target.dodge = 20; target.vx = 5;
+    callout(`DODGED (${Math.round(lat)}ms)`, "#ef4444", 50); return;
+  }
+  if (target.dodge > 0) return;
+  if (target.shield > 0) {
+    sfx.play("shield");
+    target.pct += Math.max(1, Math.round(move.dmg * 0.2));
+    target.vx = direction * move.kb * 0.35;
+    $(side === "p1" ? "cPct" : "pPct").textContent = `${target.pct}%`;
+    spawnSparks(target.x - direction * 16, target.y - 68, "#38bdf8", 8);
+    callout("BLOCKED!", "#38bdf8", 28); return;
+  }
+  sfx.play("hit"); hitstop = move.dmg >= 22 ? 5 : 3; shake = move.dmg >= 22 ? 12 : 6;
+  if (side === "p1") {
+    combo++; $("comboHud").textContent = combo;
+    clearTimeout(comboTimer);
+    comboTimer = setTimeout(() => { combo = 0; $("comboHud").textContent = 0; }, 1600);
+  }
+  target.hit = 18; target.pct += move.dmg; target.vx = direction * move.kb;
+  $(side === "p1" ? "cPct" : "pPct").textContent = `${target.pct}%`;
+  spawnSparks(target.x - direction * 18, target.y - 68, customColor || move.color, move.dmg >= 22 ? 22 : 12);
+  callout(customCallout || `${side === "p2" ? "P2 " : ""}${move.name} +${move.dmg}%`, customColor || move.color, 50);
 }
 
 function triggerMove(id, src = "tap", latencyOverride = null, customCallout = null, customColor = null) {
@@ -157,39 +208,11 @@ function triggerMove(id, src = "tap", latencyOverride = null, customCallout = nu
   $("statChip").textContent = `${telemetry.totalFires()} fires`;
 
   state.p.pose = m.id;
+  state.p.attackTiming = null;
   state.p.timer = 24;
   state.p.color = customColor || m.color;
-  if (m.shield) {
-    sfx.play("shield");
-    state.p.shield = 42;
-    callout(customCallout || "SHIELD!", customColor || "#38bdf8", 38);
-    return;
-  }
-  if (m.rollDir) {
-    sfx.play("shield");
-    state.p.vx = m.rollDir * 22;
-    callout(customCallout || m.name, m.color, 34);
-    return;
-  }
-  if (m.jump) {
-    sfx.play("seal");
-    if (state.p.y >= FLOOR_Y - 4) state.p.vy = -15;
-    spawnSparks(state.p.x, FLOOR_Y - 4, "#fde047", 10);
-    callout(customCallout || m.name, m.color, 36);
-    return;
-  }
-  if (m.walkDir) {
-    state.p.vx = m.walkDir * 12;
-    state.p.timer = 14;
-    return;
-  }
-  if (m.dashDir) {
-    sfx.play("chidori");
-    state.p.vx = m.dashDir * 19;
-    spawnSparks(state.p.x, FLOOR_Y - 6, "#fde047", 10);
-    callout(customCallout || m.name, m.color, 30);
-    return;
-  }
+  cancelAttack("p1");
+  if (applyMovement(state.p, m)) return;
   if (m.id === "upper" && state.p.y >= FLOOR_Y - 6) state.p.vy = -13;
   if (m.id === "downb" && state.p.y < FLOOR_Y - 6) state.p.vy = 16;
   if (m.dashHit) {
@@ -198,41 +221,12 @@ function triggerMove(id, src = "tap", latencyOverride = null, customCallout = nu
   }
   if (m.proj) {
     sfx.play("fire");
-      state.projs.push({ x: state.p.x + 48, y: state.p.y - 72, vx: 15, col: m.color, dmg: m.dmg, kb: m.kb, glyph: m.proj });
-      callout(customCallout || m.name, customColor || m.color, 60);
+    state.projs.push({ x: state.p.x + 48, y: state.p.y - 72, vx: 15, col: m.color, dmg: m.dmg, kb: m.kb, glyph: m.proj });
+    callout(customCallout || m.name, customColor || m.color, 60);
     return;
   }
   const delay = Math.min(260, Math.round(lat));
-  queueAttackIntent("p1", () => {
-    if (!liveP2Hand && lat >= botMs) {
-      state.c.dodge = 20;
-      state.c.vx = 5;
-      callout(`DODGED (${Math.round(lat)}ms)`, "#ef4444", 50);
-      return;
-    }
-    if (state.c.dodge > 0) return;
-    if (state.c.shield > 0) {
-      sfx.play("shield");
-      state.c.pct += Math.max(1, Math.round(m.dmg * 0.2));
-      state.c.vx = m.kb * 0.35;
-      $("cPct").textContent = `${state.c.pct}%`;
-      callout("BLOCKED!", "#38bdf8", 28);
-      return;
-    }
-    sfx.play("hit");
-    hitstop = m.dmg >= 22 ? 5 : 3;
-    shake = m.dmg >= 22 ? 12 : 6;
-    combo++;
-    $("comboHud").textContent = combo;
-    clearTimeout(comboTimer);
-    comboTimer = setTimeout(() => { combo = 0; $("comboHud").textContent = 0; }, 1600);
-    state.c.hit = 18;
-    state.c.pct += m.dmg;
-    state.c.vx = m.kb * 1.1;
-    $("cPct").textContent = `${state.c.pct}%`;
-    spawnSparks(state.c.x - 18, state.c.y - 68, m.color, m.dmg >= 22 ? 22 : 12);
-    callout(customCallout || `${m.name} +${m.dmg}%${combo > 1 ? ` · ${combo}×` : ""}`, customColor || m.color, 50);
-  }, delay);
+  queueAttackIntent("p1", () => applyAttackHit("p1", m, lat, customCallout, customColor), delay);
 }
 
 function applyEvalResult(res) {
@@ -249,13 +243,11 @@ function triggerP2Move(id) {
   const m = MOVES[id];
   if (!m) return;
   state.c.pose = m.id;
+  state.c.attackTiming = null;
   state.c.timer = 24;
   state.c.color = "#ef4444";
-  if (m.shield) { sfx.play("shield"); state.c.shield = 42; callout("P2 SHIELD!", "#ef4444", 32); return; }
-  if (m.rollDir) { state.c.vx = m.rollDir * 22; sfx.play("shield"); return; }
-  if (m.jump) { if (state.c.y >= FLOOR_Y - 4) state.c.vy = -15; sfx.play("seal"); return; }
-  if (m.walkDir) { state.c.vx = m.walkDir * 12; state.c.timer = 14; return; }
-  if (m.dashDir) { state.c.vx = m.dashDir * 22; spawnSparks(state.c.x, FLOOR_Y - 6, "#fde047", 8); return; }
+  cancelAttack("p2");
+  if (applyMovement(state.c, m)) return;
   if (m.proj) {
     sfx.play("fire");
     state.projs.push({ x: state.c.x - 48, y: state.c.y - 72, vx: -15, col: m.color, dmg: m.dmg, kb: m.kb, glyph: m.proj, side: "p2" });
@@ -264,34 +256,11 @@ function triggerP2Move(id) {
   if (m.dashHit) state.c.vx = -18;
   if (m.id === "upper" && state.c.y >= FLOOR_Y - 6) state.c.vy = -13;
   if (m.id === "downb" && state.c.y < FLOOR_Y - 6) state.c.vy = 16;
-  if (m.dmg > 0) {
-    queueAttackIntent("p2", () => {
-      if (state.p.dodge > 0) return;
-      if (state.p.shield > 0) {
-        sfx.play("shield");
-        const chip = Math.max(1, Math.round(m.dmg * 0.2));
-        state.p.pct += chip;
-        state.p.vx = -m.kb * 0.35;
-        $("pPct").textContent = `${state.p.pct}%`;
-        spawnSparks(state.p.x + 16, state.p.y - 68, "#38bdf8", 8);
-        callout("BLOCKED!", "#38bdf8", 28);
-        return;
-      }
-      sfx.play("hit");
-      hitstop = m.dmg >= 22 ? 4 : 2;
-      shake = 7;
-      state.p.hit = 14;
-      state.p.pct += m.dmg;
-      state.p.vx = -m.kb;
-      $("pPct").textContent = `${state.p.pct}%`;
-      spawnSparks(state.p.x + 16, state.p.y - 68, "#ef4444", 12);
-      callout(`P2 ${m.name} +${m.dmg}%`, "#ef4444", 36);
-    });
-  }
+  if (m.dmg > 0) queueAttackIntent("p2", () => applyAttackHit("p2", m, 0));
 }
 
 function applyEvalResultP2(res) {
-  const mirrored = { walk_r: "walk_l", walk_l: "walk_r", dash_r: "dash_l", dash_l: "dash_r", roll_f: "roll_b", roll_b: "roll_f" };
+  const mirrored = { walk_r: "walk_l", walk_l: "walk_r", dash_r: "dash_l", dash_l: "dash_r" };
   for (const mv of res.moves) {
     // Resolve P2's left-facing direction once, so move ID, animation, and travel agree.
     let id = mirrored[mv.id] || mv.id;
@@ -533,7 +502,7 @@ function renderStage(now) {
       ctx.strokeRect(f.x - 24, f.y - 115, 48, 115);
     }
     for (const i of pendingAttackIntents) {
-      if (now >= i.start && now <= i.end) {
+      if (combatTime >= i.start && combatTime <= i.end) {
         const b = attackBox(i); ctx.strokeStyle = "#facc15";
         ctx.strokeRect(b.x1, b.y1, b.x2 - b.x1, b.y2 - b.y1);
       }
@@ -541,7 +510,8 @@ function renderStage(now) {
     ctx.fillStyle = "#fff"; ctx.textAlign = "left";
     ctx.fillText(`P1 ${combatDebug.p1}`, 160, 190);
     ctx.fillText(`P2 ${combatDebug.p2}`, 160, 208);
-    ctx.fillText(`Combat: ${combatDebug.outcome}`, 160, 226);
+    const phase = f => !f.attackTiming ? "idle" : combatTime < f.attackTiming.activeAt ? "startup" : combatTime < f.attackTiming.end ? "active" : combatTime < f.attackTiming.recoveryEnd ? "recovery" : "idle";
+    ctx.fillText(`P1 ${phase(state.p)} · P2 ${phase(state.c)} · ${combatDebug.outcome}`, 160, 226);
     ctx.restore();
   }
 
@@ -625,16 +595,23 @@ function loop() {
   try {
     evaluator.decayVisuals();
     evaluatorP2.decayVisuals();
-    if (hitstop > 0) {
-      // Fix: still render frozen hitstop frame & decay shake smoothly without eating inputs!
-      hitstop--;
-      renderStage(t0);
-    } else {
-      processInput(t0, dtMs);
+    processInput(t0, dtMs);
+    physicsAccumulator += dtMs;
+    while (physicsAccumulator >= 1000 / 60) {
+      physicsAccumulator -= 1000 / 60;
+      if (hitstop > 0) { hitstop--; continue; }
+      combatTime += 1000 / 60;
       stepPhysics();
-      tickAttacks(t0);
-      renderStage(t0);
+      tickAttacks(combatTime);
     }
+    for (const f of [state.p, state.c]) {
+      const a = f.attackTiming;
+      f.attackProgress = a && combatTime < a.recoveryEnd
+        ? (combatTime < a.activeAt ? 0.5 * (combatTime - a.start) / (a.activeAt - a.start)
+          : combatTime < a.end ? 0.5 : 0.5 + 0.5 * (combatTime - a.end) / (a.recoveryEnd - a.end))
+        : null;
+    }
+    renderStage(t0);
     telemetry.tick(appMode, performance.now() - t0, { degenerate: evaluator.degenerate });
   } catch (err) {
     telemetry.log("error", `loop: ${err?.message || err}`);
@@ -802,6 +779,9 @@ $("yOffSlider").oninput = (e) => {
 $("botSel").onchange = (e) => { botMs = Number(e.target.value); };
 $("resetMatchBtn").onclick = () => {
   pendingAttackIntents.clear();
+  state.p.attackTiming = state.c.attackTiming = null;
+  state.p.attackProgress = state.c.attackProgress = null;
+  state.projs = [];
   state.p.pct = 0; state.p.hit = 0; state.p.dodge = 0; state.p.shield = 0; state.p.pose = "idle"; state.p.timer = 0; state.p.vx = 0; state.p.vy = 0; state.p.x = 280; state.p.y = FLOOR_Y;
   state.c.pct = 0; state.c.hit = 0; state.c.dodge = 0; state.c.shield = 0; state.c.pose = "idle"; state.c.timer = 0; state.c.vx = 0; state.c.vy = 0; state.c.x = 740; state.c.y = FLOOR_Y;
   combo = 0;
