@@ -184,10 +184,10 @@ function triggerP2Move(id) {
   state.c.timer = 24;
   state.c.color = "#ef4444";
   if (m.shield) { sfx.play("shield"); state.c.shield = 42; callout("P2 SHIELD!", "#ef4444", 32); return; }
-  if (m.rollDir) { state.c.vx = -m.rollDir * 22; sfx.play("shield"); return; }
+  if (m.rollDir) { state.c.vx = m.rollDir * 22; sfx.play("shield"); return; }
   if (m.jump) { if (state.c.y >= FLOOR_Y - 4) state.c.vy = -15; sfx.play("seal"); return; }
-  if (m.walkDir) { state.c.vx = -m.walkDir * 12; state.c.timer = 14; return; }
-  if (m.dashDir) { state.c.vx = -m.dashDir * 22; spawnSparks(state.c.x, FLOOR_Y - 6, "#fde047", 8); return; }
+  if (m.walkDir) { state.c.vx = m.walkDir * 12; state.c.timer = 14; return; }
+  if (m.dashDir) { state.c.vx = m.dashDir * 22; spawnSparks(state.c.x, FLOOR_Y - 6, "#fde047", 8); return; }
   if (m.dashHit) state.c.vx = -18;
   if (m.id === "upper" && state.c.y >= FLOOR_Y - 6) state.c.vy = -13;
   if (m.id === "downb" && state.c.y < FLOOR_Y - 6) state.c.vy = 16;
@@ -216,9 +216,10 @@ function triggerP2Move(id) {
 }
 
 function applyEvalResultP2(res) {
+  const mirrored = { walk_r: "walk_l", walk_l: "walk_r", dash_r: "dash_l", dash_l: "dash_r", roll_f: "roll_b", roll_b: "roll_f" };
   for (const mv of res.moves) {
-    // P2 faces left: mirror horizontal intent and forward-facing attacks into stage space.
-    let id = mv.id;
+    // Resolve P2's left-facing direction once, so move ID, animation, and travel agree.
+    let id = mirrored[mv.id] || mv.id;
     if (mv.src === "box:SNAKE_RIGHT") id = "jab";
     else if (mv.src === "box:SNAKE_LEFT") id = "ftilt";
     else if (mv.src === "box:TEETH_RIGHT") id = "nspec";
