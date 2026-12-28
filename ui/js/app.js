@@ -17,7 +17,7 @@ import { REPLAY_CLIPS, VirtualHandPlayer } from "./virtual-hands.js";
 import {
   drawStageZones, drawBoxingHud, drawPlayerVisual, drawSecondPlayerHand, drawDummy, getBodyTransform,
 } from "./renderer.js";
-import { DOJO_GESTURES, DojoTracker } from "./dojo.js";
+import { DOJO_GESTURES, DojoTracker, renderHandDiagramSvg } from "./dojo.js";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("arena");
@@ -912,7 +912,7 @@ if (dojoGrid) {
     btn.className = "dojo-card";
     btn.dataset.dojoId = g.id;
     btn.dataset.group = g.group;
-    btn.innerHTML = `<div class="d-top"><span>${g.icon} ${g.name}</span><span class="mono" data-rate>—</span></div><div class="d-role"><span>${g.role}</span><span data-ok>0✓</span></div>`;
+    btn.innerHTML = `<div class="d-top" style="align-items:center;">${renderHandDiagramSvg(g.id, 24)}<div style="flex:1;min-width:0;"><div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${g.name}</div><div class="d-role"><span>${g.role}</span><span class="mono" data-rate>—</span></div></div></div><div class="d-role" style="margin-top:2px;"><span>${g.icon}</span><span data-ok>0✓</span></div>`;
     btn.onclick = () => {
       dojo.toggleSelected(g.id);
       renderDojoPanel({
@@ -935,6 +935,7 @@ function renderDojoPanel(snap) {
     sfx.play("seal");
     callout(`NICE! NEXT → ${target.icon} ${target.name}`, "#4ade80", 38);
   }
+  if ($("dojoTargetSvg")) $("dojoTargetSvg").innerHTML = renderHandDiagramSvg(target.id, 44);
   if ($("dojoTargetName")) $("dojoTargetName").textContent = `${target.icon} ${target.name} (${target.role})`;
   if ($("dojoHoldBar")) $("dojoHoldBar").style.width = `${Math.round(holdProgress * 100)}%`;
   const badge = $("dojoBadge");
