@@ -18,8 +18,8 @@ import {
   drawStageZones, drawBoxingHud, drawPlayerVisual, drawSecondPlayerHand, drawDummy, getBodyTransform,
 } from "./renderer.js";
 import { DOJO_GESTURES, DojoTracker, renderHandDiagramSvg, computeDojoMetrics } from "./dojo.js";
-import { Locomotion3D } from "./locomotion3d.js";
-import { Race3D } from "./racer3d.js";
+import { Locomotion3D } from "./games/explore/disc.js";
+import { Race3D } from "./games/race/disc.js";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("arena");
@@ -463,113 +463,120 @@ function renderStage(now) {
   }
   ctx.clearRect(-24, -24, canvas.width + 48, canvas.height + 48);
 
-  if (appMode === "race") {
-    let steer = (locoKeys.has("d") || locoKeys.has("arrowright") ? 1 : 0) - (locoKeys.has("a") || locoKeys.has("arrowleft") ? 1 : 0);
-    let gas = locoKeys.has("w") || locoKeys.has("arrowup");
-    let brake = locoKeys.has("s") || locoKeys.has("arrowdown");
-    let nitro = locoKeys.has("shift");
-    let hop = locoKeys.has(" ");
-    let tiltDeg = 0;
-    let hasHand = false;
-    let sign = "KEYS";
-    const srcHand = liveP1Hand || liveHandsLm[0] || null;
+  const readGameHand = (srcHand, fallback = {}) => {
+    const out = {
+      move: fallback.move || 0,
+      turn: fallback.turn || 0,
+      steer: fallback.steer || 0,
+      gas: !!fallback.gas,
+      nitro: !!fallback.nitro,
+      hop: !!fallback.hop,
+      jump: !!fallback.jump,
+      sprint: !!fallback.sprint,
+      brake: !!fallback.brake,
+      crouch: !!fallback.crouch,
+      pulse: !!fallback.pulse,
+      dash: !!fallback.dash,
+      okActive: false,
+      tiltDeg: 0,
+      hasHand: false,
+      matchedList: [],
+      sign: fallback.sign || "KEYS",
+      srcHand: null,
+    };
     if (srcHand && now - lastSeenAt < 1200) {
-      hasHand = true;
+      out.hasHand = true;
+      out.srcHand = srcHand;
       const aspect = (video.videoWidth > 0 && video.videoHeight > 0) ? video.videoHeight / video.videoWidth : 0.75;
       const lmIso = srcHand.map((lm) => ({ x: lm.x, y: lm.y * aspect, z: (lm.z || 0) * aspect }));
       const m = computeDojoMetrics(lmIso);
       const matched = DOJO_GESTURES.filter((g) => g.classify(m)).map((g) => g.id);
-      tiltDeg = Math.atan2(-(lmIso[9].x - lmIso[0].x), -(lmIso[9].y - lmIso[0].y)) * (180 / Math.PI);
-      if (matched.includes("OK_RING")) gas = true;
-      if (matched.includes("PEACE")) nitro = true;
-      if (matched.includes("FIST")) brake = true;
-      if (matched.includes("JUMP")) hop = true;
-      sign = matched.join("+") || "CRUISE";
+      out.matchedList = matched;
+      const w = srcHand[0];
+      const dy = (0.55 - w.y) * 2.6;
+      if (Math.abs(dy) > 0.20) out.move = Math.max(-1, Math.min(1, dy));
+      // Z-axis wrist roll/tilt in mirrored camera plane (0° = upright, + = right, - = left)
+      out.tiltDeg = Math.atan2(-(lmIso[9].x - lmIso[0].x), -(lmIso[9].y - lmIso[0].y)) * (180 / Math.PI);
+      if (matched.includes("PALM_BACK")) out.crouch = true;
+      if (matched.includes("FIST")) out.brake = true;
+      if (matched.includes("PEACE")) { out.sprint = true; out.nitro = true; }
+      if (matched.includes("JUMP")) { out.jump = true; out.hop = true; }
+      if (matched.includes("OK_RING")) { out.pulse = true; out.okActive = true; out.gas = true; }
+      if (matched.includes("ROCK") || matched.includes("SHAKA")) out.dash = true;
+      out.sign = matched.join("+") || "NEUTRAL";
     }
-    race3d.step({ dt: 1 / 60, steer, gas, nitro, brake, hop, hasHand, tiltDeg, sign });
-    race3d.render(ctx, canvas.width, canvas.height);
-    if (vision.active && !replay.active && $("pipToggle").checked && video.readyState >= 2 && video.videoWidth > 0) {
+    return out;
+  };
+
+  const drawGamePip = (p1Inp, p2Inp, borderCol) => {
+    if (!(vision.active && !replay.active && $("pipToggle").checked && video.readyState >= 2 && video.videoWidth > 0)) return;
+    ctx.save();
+    ctx.globalAlpha = 0.88;
+    ctx.translate(154, 68);
+    ctx.scale(-1, 1);
+    ctx.drawImage(video, 0, 0, 140, 105);
+    ctx.restore();
+    const drawVec = (inp, col) => {
+      if (!inp?.srcHand || !inp.hasHand) return;
       ctx.save();
-      ctx.globalAlpha = 0.88;
-      ctx.translate(154, 68);
-      ctx.scale(-1, 1);
-      ctx.drawImage(video, 0, 0, 140, 105);
+      const px = (i) => 14 + (1 - inp.srcHand[i].x) * 140;
+      const py = (i) => 68 + inp.srcHand[i].y * 105;
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(px(0), py(0)); ctx.lineTo(px(9), py(9)); ctx.stroke();
+      ctx.fillStyle = "#facc15";
+      ctx.beginPath(); ctx.arc(px(0), py(0), 4, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath(); ctx.arc(px(9), py(9), 3.5, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
-      if (srcHand && hasHand) {
-        ctx.save();
-        const px = (i) => 14 + (1 - srcHand[i].x) * 140;
-        const py = (i) => 68 + srcHand[i].y * 105;
-        ctx.strokeStyle = nitro ? "#0284c7" : "#22c55e";
-        ctx.lineWidth = 3;
-        ctx.beginPath(); ctx.moveTo(px(0), py(0)); ctx.lineTo(px(9), py(9)); ctx.stroke();
-        ctx.restore();
-      }
-      ctx.strokeStyle = nitro ? "#0284c7" : "#38bdf8"; ctx.lineWidth = 2; ctx.strokeRect(14, 68, 140, 105);
-    }
+    };
+    drawVec(p1Inp, borderCol);
+    drawVec(p2Inp, "#e11d48");
+    ctx.strokeStyle = borderCol;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(14, 68, 140, 105);
+  };
+
+  if (appMode === "race") {
+    const forceTwoP = !!$("twoPlayerToggle")?.checked;
+    const p1Src = liveP1Hand || (!liveP2Hand ? liveHandsLm[0] : null) || null;
+    const p2Src = liveP2Hand || null;
+    const twoP = forceTwoP || !!p2Src;
+    const p1Inp = readGameHand(p1Src, {
+      steer: (locoKeys.has("d") || locoKeys.has("arrowright") ? 1 : 0) - (locoKeys.has("a") || locoKeys.has("arrowleft") ? 1 : 0),
+      gas: locoKeys.has("w") || locoKeys.has("arrowup"),
+      brake: locoKeys.has("s") || locoKeys.has("arrowdown"),
+      nitro: locoKeys.has("shift"),
+      hop: locoKeys.has(" "),
+      sign: "KEYS",
+    });
+    const p2Inp = readGameHand(p2Src, { sign: p2Src ? "P2 HAND" : "WAIT P2" });
+    race3d.stepTwo({ dt: 1 / 60, ...p1Inp }, { dt: 1 / 60, ...p2Inp }, twoP);
+    race3d.render(ctx, canvas.width, canvas.height, twoP);
+    drawGamePip(p1Inp, twoP ? p2Inp : null, p1Inp.nitro ? "#0284c7" : "#38bdf8");
     ctx.restore();
     return;
   }
 
   if (appMode === "loco3d") {
-    let move = (locoKeys.has("w") || locoKeys.has("arrowup") ? 1 : 0) - (locoKeys.has("s") || locoKeys.has("arrowdown") ? 1 : 0);
-    let turn = (locoKeys.has("d") || locoKeys.has("arrowright") ? 1 : 0) - (locoKeys.has("a") || locoKeys.has("arrowleft") ? 1 : 0);
-    let jump = locoKeys.has(" ");
-    let sprint = locoKeys.has("shift");
-    let brake = false;
-    let crouch = locoKeys.has("c");
-    let pulse = locoKeys.has("e");
-    let dash = locoKeys.has("q");
-    let okActive = false;
-    let tiltDeg = 0;
-    let hasHand = false;
-    let matchedList = [];
-    let sign = "KEYS";
-    const srcHand = liveP1Hand || liveHandsLm[0] || null;
-    if (srcHand && now - lastSeenAt < 1200) {
-      hasHand = true;
-      const aspect = (video.videoWidth > 0 && video.videoHeight > 0) ? video.videoHeight / video.videoWidth : 0.75;
-      const lmIso = srcHand.map((lm) => ({ x: lm.x, y: lm.y * aspect, z: (lm.z || 0) * aspect }));
-      const m = computeDojoMetrics(lmIso);
-      matchedList = DOJO_GESTURES.filter((g) => g.classify(m)).map((g) => g.id);
-      const w = srcHand[0];
-      // Vertical wrist position drives fwd/back; turning is driven cleanly by OK_RING tilt (±14° deadzone) or WASD/Arrows
-      const dy = (0.55 - w.y) * 2.6;
-      if (Math.abs(dy) > 0.20) move = Math.max(-1, Math.min(1, dy));
-      // Z-axis wrist roll/tilt in mirrored camera plane (0° = upright, + = right, - = left)
-      tiltDeg = Math.atan2(-(lmIso[9].x - lmIso[0].x), -(lmIso[9].y - lmIso[0].y)) * (180 / Math.PI);
-      if (matchedList.includes("PALM_BACK")) crouch = true;
-      if (matchedList.includes("FIST")) brake = true;
-      if (matchedList.includes("PEACE")) sprint = true;
-      if (matchedList.includes("JUMP")) jump = true;
-      if (matchedList.includes("OK_RING")) { pulse = true; okActive = true; }
-      if (matchedList.includes("ROCK") || matchedList.includes("SHAKA")) dash = true;
-      sign = matchedList.join("+") || "NEUTRAL";
-    }
-    loco3d.step({ dt: 1 / 60, move, turn, jump, sprint, brake, crouch, pulse, dash, okActive, tiltDeg, hasHand, matchedList, sign });
-    loco3d.render(ctx, canvas.width, canvas.height, now);
-    if (vision.active && !replay.active && $("pipToggle").checked && video.readyState >= 2 && video.videoWidth > 0) {
-      ctx.save();
-      ctx.globalAlpha = 0.88;
-      ctx.translate(154, 68);
-      ctx.scale(-1, 1);
-      ctx.drawImage(video, 0, 0, 140, 105);
-      ctx.restore();
-      // Draw live wrist -> middle-MCP vector & dot on top of PiP so tilt/position reading is unmistakable
-      if (srcHand && hasHand) {
-        ctx.save();
-        const px = (i) => 14 + (1 - srcHand[i].x) * 140;
-        const py = (i) => 68 + srcHand[i].y * 105;
-        ctx.strokeStyle = okActive ? "#22c55e" : "#38bdf8";
-        ctx.lineWidth = 3;
-        ctx.beginPath(); ctx.moveTo(px(0), py(0)); ctx.lineTo(px(9), py(9)); ctx.stroke();
-        ctx.fillStyle = "#facc15";
-        ctx.beginPath(); ctx.arc(px(0), py(0), 4, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = okActive ? "#4ade80" : "#ffffff";
-        ctx.beginPath(); ctx.arc(px(9), py(9), 3.5, 0, Math.PI * 2); ctx.fill();
-        ctx.restore();
-      }
-      ctx.strokeStyle = okActive ? "#22c55e" : "#38bdf8"; ctx.lineWidth = 2; ctx.strokeRect(14, 68, 140, 105);
-    }
+    const forceTwoP = !!$("twoPlayerToggle")?.checked;
+    const p1Src = liveP1Hand || (!liveP2Hand ? liveHandsLm[0] : null) || null;
+    const p2Src = liveP2Hand || null;
+    const twoP = forceTwoP || !!p2Src;
+    const p1Inp = readGameHand(p1Src, {
+      move: (locoKeys.has("w") || locoKeys.has("arrowup") ? 1 : 0) - (locoKeys.has("s") || locoKeys.has("arrowdown") ? 1 : 0),
+      turn: (locoKeys.has("d") || locoKeys.has("arrowright") ? 1 : 0) - (locoKeys.has("a") || locoKeys.has("arrowleft") ? 1 : 0),
+      jump: locoKeys.has(" "),
+      sprint: locoKeys.has("shift"),
+      crouch: locoKeys.has("c"),
+      pulse: locoKeys.has("e"),
+      dash: locoKeys.has("q"),
+      sign: "KEYS",
+    });
+    const p2Inp = readGameHand(p2Src, { sign: p2Src ? "P2 HAND" : "WAIT P2" });
+    loco3d.stepTwo({ dt: 1 / 60, ...p1Inp }, { dt: 1 / 60, ...p2Inp }, twoP);
+    loco3d.render(ctx, canvas.width, canvas.height, now, twoP);
+    drawGamePip(p1Inp, twoP ? p2Inp : null, p1Inp.okActive ? "#22c55e" : "#38bdf8");
     ctx.restore();
     return;
   }
