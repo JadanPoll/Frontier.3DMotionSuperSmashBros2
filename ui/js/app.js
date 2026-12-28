@@ -108,7 +108,7 @@ function triggerMove(id, src = "tap", latencyOverride = null, customCallout = nu
   }
   if (m.rollDir) {
     sfx.play("shield");
-    state.p.vx = m.rollDir * 16;
+    state.p.vx = m.rollDir * 22;
     callout(customCallout || m.name, m.color, 34);
     return;
   }
@@ -120,7 +120,7 @@ function triggerMove(id, src = "tap", latencyOverride = null, customCallout = nu
     return;
   }
   if (m.walkDir) {
-    state.p.vx = m.walkDir * 7.5;
+    state.p.vx = m.walkDir * 12;
     state.p.timer = 14;
     return;
   }
@@ -184,10 +184,11 @@ function triggerP2Move(id) {
   state.c.timer = 24;
   state.c.color = "#ef4444";
   if (m.shield) { sfx.play("shield"); state.c.shield = 42; callout("P2 SHIELD!", "#ef4444", 32); return; }
-  if (m.rollDir) { state.c.vx = m.rollDir * 16; sfx.play("shield"); return; }
+  if (m.rollDir) { state.c.vx = -m.rollDir * 22; sfx.play("shield"); return; }
   if (m.jump) { if (state.c.y >= FLOOR_Y - 4) state.c.vy = -15; sfx.play("seal"); return; }
-  if (m.walkDir) { state.c.vx = m.walkDir * 7.5; state.c.timer = 14; return; }
-  if (m.dashDir) { state.c.vx = m.dashDir * 19; spawnSparks(state.c.x, FLOOR_Y - 6, "#fde047", 8); return; }
+  if (m.walkDir) { state.c.vx = -m.walkDir * 12; state.c.timer = 14; return; }
+  if (m.dashDir) { state.c.vx = -m.dashDir * 22; spawnSparks(state.c.x, FLOOR_Y - 6, "#fde047", 8); return; }
+  if (m.dashHit) state.c.vx = -18;
   if (m.id === "upper" && state.c.y >= FLOOR_Y - 6) state.c.vy = -13;
   if (m.id === "downb" && state.c.y < FLOOR_Y - 6) state.c.vy = 16;
   if (m.dmg > 0) {
@@ -215,7 +216,15 @@ function triggerP2Move(id) {
 }
 
 function applyEvalResultP2(res) {
-  for (const mv of res.moves) triggerP2Move(mv.id);
+  for (const mv of res.moves) {
+    // P2 faces left: mirror horizontal intent and forward-facing attacks into stage space.
+    let id = mv.id;
+    if (mv.src === "box:SNAKE_RIGHT") id = "jab";
+    else if (mv.src === "box:SNAKE_LEFT") id = "ftilt";
+    else if (mv.src === "box:TEETH_RIGHT") id = "nspec";
+    else if (mv.src === "box:TEETH_LEFT") id = "sideb";
+    triggerP2Move(id);
+  }
 }
 
 function updateSealHud() {
@@ -459,7 +468,7 @@ function renderStage(now) {
 }
 
 function stepPhysics() {
-  state.p.x = Math.max(160, Math.min(540, state.p.x + state.p.vx)); state.p.vx *= 0.84;
+  state.p.x = Math.max(160, Math.min(540, state.p.x + state.p.vx)); state.p.vx *= state.p.pose === "roll_f" || state.p.pose === "roll_b" ? 0.91 : 0.78;
   // Vertical jump / uppercut / downb gravity (P1)
   if (state.p.y < FLOOR_Y || state.p.vy < 0) {
     state.p.vy += 0.92;
@@ -476,7 +485,7 @@ function stepPhysics() {
   if (state.p.hit > 0) state.p.hit--;
 
   // P2 / CPU physics + gravity
-  state.c.x = Math.max(520, Math.min(930, state.c.x + state.c.vx)); state.c.vx *= 0.88;
+  state.c.x = Math.max(520, Math.min(930, state.c.x + state.c.vx)); state.c.vx *= state.c.pose === "roll_f" || state.c.pose === "roll_b" ? 0.91 : 0.78;
   if (state.c.y < FLOOR_Y || state.c.vy < 0) {
     state.c.vy += 0.92;
     state.c.y += state.c.vy;

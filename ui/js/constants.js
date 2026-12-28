@@ -29,7 +29,7 @@ export const MOVES = {
   roll:     { id: "roll",     name: "ROLL",      dmg: 0,  kb: 0,  color: "#7dd3fc", ms: 36, shield: true, pad: "padL" },
   roll_f:   { id: "roll_f",   name: "ROLL →",    dmg: 0,  kb: 0,  color: "#38bdf8", ms: 34, rollDir: 1,  pad: "padL" },
   roll_b:   { id: "roll_b",   name: "ROLL ←",    dmg: 0,  kb: 0,  color: "#7dd3fc", ms: 34, rollDir: -1, pad: "padL" },
-  jump:     { id: "jump",     name: "JUMP ★",    dmg: 0,  kb: 0,  color: "#fde047", ms: 28, jump: true,  pad: "padB" },
+  jump:     { id: "jump",     name: "JUMP ↑",    dmg: 0,  kb: 0,  color: "#fde047", ms: 24, jump: true,  pad: "padB" },
   walk_r:   { id: "walk_r",   name: "WALK →",    dmg: 0,  kb: 0,  color: "#34d399", ms: 24, walkDir: 1,  pad: "padA" },
   walk_l:   { id: "walk_l",   name: "WALK ←",    dmg: 0,  kb: 0,  color: "#34d399", ms: 24, walkDir: -1, pad: "padA" },
   dash_r:   { id: "dash_r",   name: "DASH →",    dmg: 0,  kb: 0,  color: "#fde047", ms: 22, dashDir: 1,  pad: "padS" },

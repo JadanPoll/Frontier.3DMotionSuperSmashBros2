@@ -104,11 +104,11 @@ export class MotionEvaluator {
       b: new EdgeLatch("box_b", { mode: "tap", cooldownMs: 220 }),
       z: new EdgeLatch("box_z", { mode: "tap", cooldownMs: 260 }),
       shield: new EdgeLatch("box_shield", { mode: "hold", cooldownMs: 90 }),
-      roll: new EdgeLatch("box_roll", { mode: "tap", cooldownMs: 320 }),
-      roll_f: new EdgeLatch("box_roll_f", { mode: "tap", cooldownMs: 360 }),
-      roll_b: new EdgeLatch("box_roll_b", { mode: "tap", cooldownMs: 360 }),
-      jump: new EdgeLatch("box_jump", { mode: "tap", cooldownMs: 380 }),
-      walk: new EdgeLatch("box_walk", { mode: "tap", cooldownMs: 180 }),
+      roll: new EdgeLatch("box_roll", { mode: "tap", cooldownMs: 210 }),
+      roll_f: new EdgeLatch("box_roll_f", { mode: "tap", cooldownMs: 190 }),
+      roll_b: new EdgeLatch("box_roll_b", { mode: "tap", cooldownMs: 190 }),
+      jump: new EdgeLatch("box_jump", { mode: "tap", cooldownMs: 220 }),
+      walk: new EdgeLatch("box_walk", { mode: "tap", cooldownMs: 95 }),
       smash: new EdgeLatch("box_smash", { mode: "tap", cooldownMs: 340 }),
     };
 
@@ -127,7 +127,7 @@ export class MotionEvaluator {
     this.boxState = {
       shape: "IDLE", dir: "CENTER", jawGap: 0.5, topSpread: 0.4, ext: 1.7, tAng: 20, flatY: 1.0,
       ang: 0, dAng: 0, prevAng: null, prevStrideSign: 0, stride: 0,
-      prevX: 0.5, lastMove: "READY", lastSpecialAt: -Infinity,
+      prevX: 0.5, prevY: null, lastMove: "READY", lastSpecialAt: -Infinity,
     };
     this.boxShapeGate = new VoteGate(5, 3);
     this.boxSmooth = null;
@@ -146,6 +146,7 @@ export class MotionEvaluator {
     this.boxSmooth = null;
     this.boxState.shape = "IDLE";
     this.boxState.prevAng = null;
+    this.boxState.prevY = null;
     this.boxState.dAng = 0;
     this.boxState.prevStrideSign = 0;
     this.boxState.lastSpecialAt = -Infinity;
@@ -401,6 +402,8 @@ export class MotionEvaluator {
 
     const vx = -(wRaw.x - this.boxState.prevX);
     this.boxState.prevX = wRaw.x;
+    const lift = this.boxState.prevY === null ? 0 : this.boxState.prevY - wRaw.y;
+    this.boxState.prevY = wRaw.y;
 
     // Real-data calibrated shape classification:
     //   FIST:  ext < 1.24 (most rotation-stable invariant!)
@@ -506,14 +509,23 @@ export class MotionEvaluator {
     }
     const groundTapSuppress = tier === "full" && (now - (this.boxState.lastGroundTapAt ?? -Infinity)) < 260;
 
-    // Standard + Full tier: FIST Rotational Flick -> Roll Forward / Roll Backward
-    // Includes 420ms opposite-direction rebound debounce so returning the wrist never double-rolls!
+    // A quick upward lift of an open hand jumps. STARFISH remains a shape, not the jump button.
+    const jumpFlick = tier === "full" && lift > 0.045 && ext >= 1.28 && !groundTapSuppress;
+    const stJ = this.boxLatches.jump.update(jumpFlick, !jumpFlick, now);
+    if (stJ === "fire") {
+      this.boxState.lastMove = "JUMP ↑";
+      out.moves.push({ id: "jump", src: "box:HAND_LIFT", latencyMs: Math.round(ms + 14) });
+      return;
+    }
+
+    // Standard + Full tier: FIST Rotational Flick -> Roll Forward / Roll Backward.
+    // Short rebound gate allows deliberate reverse rolls without swallowing the return flick.
     if (activeShape === "FIST") {
       if (tier !== "compact") {
         const lastDir = this.boxState.lastRollDir ?? 0;
         const sinceRoll = now - (this.boxState.lastRollAt ?? -Infinity);
-        const allowF = !(lastDir === -1 && sinceRoll < 420);
-        const allowB = !(lastDir === 1 && sinceRoll < 420);
+        const allowF = !(lastDir === -1 && sinceRoll < 180);
+        const allowB = !(lastDir === 1 && sinceRoll < 180);
         const stRF = this.boxLatches.roll_f.update(dAng > 0.22 && allowF, Math.abs(dAng) < 0.08, now);
         const stRB = this.boxLatches.roll_b.update(dAng < -0.22 && allowB, Math.abs(dAng) < 0.08, now);
         if (stRF === "fire") {
@@ -537,16 +549,9 @@ export class MotionEvaluator {
       return;
     }
 
-    // Full tier: Open-palm STARFISH -> JUMP! (in air only, not while tapping ground)
-    if (activeShape === "STARFISH" && !groundTapSuppress) {
-      const stJ = this.boxLatches.jump.update(true, false, now);
-      if (stJ === "fire") {
-        this.boxState.lastMove = "JUMP ★";
-        out.moves.push({ id: "jump", src: "box:STARFISH_JUMP", latencyMs: Math.round(ms + 20) });
-      }
+    // STARFISH is left free for another move.
+    if (activeShape === "STARFISH") {
       return;
-    } else {
-      this.boxLatches.jump.update(false, true, now);
     }
 
     const stZ = this.boxLatches.z.update(activeShape === "FISH" && !groundTapSuppress, jawGap > 0.40, now);

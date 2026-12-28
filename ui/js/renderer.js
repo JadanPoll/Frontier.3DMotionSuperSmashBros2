@@ -174,7 +174,7 @@ export function drawBoxingHud(ctx, boxState, tier = "standard") {
   ctx.font = "700 10px ui-monospace, monospace"; ctx.textAlign = "center";
   ctx.fillStyle = "rgba(148,163,184,0.72)";
   const hint = tier === "full"
-    ? "👊 FIST flick ←/→ = ROLL  ·  ★ STARFISH = JUMP  ·  GROUND: FLAT → / VERT ←"
+    ? "✋ QUICK LIFT = JUMP  ·  👊 FIST flick ←/→ = ROLL  ·  STARFISH reserved  ·  GROUND: FLAT → / VERT ←"
     : tier === "standard"
     ? "👊 FIST = REST · flick ←/→ = ROLL  ·  🐍 SNAKE = A  ·  🐟 FISH = GRAB  ·  🦷 TEETH = B"
     : "COMPACT TIER (max stability):  👊 FIST · 🐍 SNAKE · 🐟 FISH · 🦷 TEETH";
@@ -186,7 +186,7 @@ export function drawBoxingHud(ctx, boxState, tier = "standard") {
     { id: "SNAKE",    lbl: "🐍 SNAKE · A", col: "#4ade80" },
     { id: "FISH",     lbl: "🐟 FISH · Z",  col: "#2dd4bf" },
     { id: "TEETH",    lbl: "🦷 TEETH · B", col: "#c084fc" },
-    ...(tier === "full" ? [{ id: "STARFISH", lbl: "★ JUMP", col: "#fde047" }] : []),
+    ...(tier === "full" ? [{ id: "STARFISH", lbl: "✋ OPEN", col: "#fde047" }] : []),
   ];
   const pw = pills.length === 5 ? 92 : 114;
   const gap = 8;
@@ -252,6 +252,8 @@ export function drawSecondPlayerHand(ctx, handLm, evaluatorP2, { gain = 1.8, yGa
   };
   drawArticulatedHand(ctx, handLm, pt, {
     baseColor: "#ef4444",
+    skinTone: "#fb7185",
+    skinShade: "#be123c",
     isSecondary: false,
     wireframe,
     label: "P2",
