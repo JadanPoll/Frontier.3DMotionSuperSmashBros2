@@ -599,7 +599,7 @@ test("DojoTracker cleanly distinguishes JUMP, PEACE, ROCK, SHAKA, and STARFISH w
     assert.ok(snap.matched, `Expected Dojo gesture ${id} to match (metrics=${JSON.stringify(snap.metrics)})`);
   }
   const rep = tracker.exportReport();
-  assert.ok(rep.includes("DOJO REPORT") && rep.includes("PEACE:") && rep.includes("ROCK:") && rep.includes("SHAKA:"), rep);
+  assert.ok(rep.includes("DOJO REPORT") && rep.includes("PEACE[rot_safe]:") && rep.includes("ROCK[rot_safe]:") && rep.includes("SHAKA[rot_safe]:"), rep);
 });
 
 console.log(`\nRan ${passed} JS replay tests — ALL OK (clips available: ${Object.keys(REPLAY_CLIPS).length})`);

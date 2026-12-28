@@ -911,6 +911,7 @@ if (dojoGrid) {
     btn.type = "button";
     btn.className = "dojo-card";
     btn.dataset.dojoId = g.id;
+    btn.dataset.group = g.group;
     btn.innerHTML = `<div class="d-top"><span>${g.icon} ${g.name}</span><span class="mono" data-rate>—</span></div><div class="d-role"><span>${g.role}</span><span data-ok>0✓</span></div>`;
     btn.onclick = () => {
       dojo.toggleSelected(g.id);
@@ -1000,7 +1001,9 @@ const refreshDojo = () => renderDojoPanel({
   allMatched: dojo.lastMatched,
 });
 if ($("dojoPresetCore")) $("dojoPresetCore").onclick = () => { dojo.selectPreset("core"); refreshDojo(); };
-if ($("dojoPresetNew")) $("dojoPresetNew").onclick = () => { dojo.selectPreset("new"); refreshDojo(); };
+if ($("dojoPresetSafe")) $("dojoPresetSafe").onclick = () => { dojo.selectPreset("rot_safe"); refreshDojo(); };
+if ($("dojoPresetZRisk")) $("dojoPresetZRisk").onclick = () => { dojo.selectPreset("z_risk"); refreshDojo(); };
+if ($("dojoPresetOrient")) $("dojoPresetOrient").onclick = () => { dojo.selectPreset("orient"); refreshDojo(); };
 if ($("dojoPresetAll")) $("dojoPresetAll").onclick = () => { dojo.selectPreset("all"); refreshDojo(); };
 if ($("dojoNextBtn")) $("dojoNextBtn").onclick = () => { dojo.nextTarget(); refreshDojo(); };
 if ($("dojoResetBtn")) $("dojoResetBtn").onclick = () => { dojo.resetTarget(); refreshDojo(); };
