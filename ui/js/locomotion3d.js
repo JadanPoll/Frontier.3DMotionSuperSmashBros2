@@ -203,7 +203,8 @@ export class Locomotion3D {
     const dx = wx - cam.cx;
     const dy = wy - cam.cy;
     const dz = wz - cam.cz;
-    const cs = Math.cos(-cam.yaw), sn = Math.sin(-cam.yaw);
+    // Rotate world into camera space by -yaw: forward (sin(yaw), cos(yaw)) maps to (0, +1)
+    const cs = Math.cos(cam.yaw), sn = Math.sin(cam.yaw);
     const rx = dx * cs - dz * sn;
     const rz0 = dx * sn + dz * cs;
     // Rotate camera downward by +pitch (ground/runner move UP into view)
@@ -235,7 +236,7 @@ export class Locomotion3D {
     const lean = this.sprinting ? 0.34 : (this.crouching ? 0.24 : (this.speed > 0.5 ? 0.14 : 0));
     const headY = hipY + (this.crouching ? 0.85 : 1.18);
     const swing = this.y > 0.08 ? 0.55 : Math.sin(this.stridePhase) * Math.min(1, this.speed / 8) * 0.62;
-    const bank = -this.turnInput * 0.22;
+    const bank = 0; // humans turn naturally around yaw instead of banking sideways like a car/plane
 
     const pt3 = (rightOff, upY, fwdOff) => this._project(
       this.x + rx * rightOff + fx * fwdOff,
