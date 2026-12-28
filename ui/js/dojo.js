@@ -1,6 +1,5 @@
 // Pure 3D-invariant gesture lab & diagnostics engine for the Dojo tab.
-// Includes BOTH baked-in core boxing gestures AND hypothesized new 3D-invariant gestures,
-// plus multi-select target practice with hold-to-score auto-advance.
+// Calibrated directly from real iPad MediaPipe p10/p50/p90 distributions (v5.6.1 Dojo report).
 
 const dist3 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, (a.z || 0) - (b.z || 0));
 
@@ -10,6 +9,13 @@ const quantile = (arr, q) => {
   const idx = Math.max(0, Math.min(s.length - 1, Math.round(q * (s.length - 1))));
   return s[idx];
 };
+
+// Shared sub-predicates so mutually exclusive shapes never collide.
+const isJumpShape = (m) => m.idxExt >= 1.50 && m.midExt <= 1.28 && m.otherExt <= 1.35 && m.idxLead >= 0.35 && m.tAng >= 32 && m.jawGap >= 0.70;
+const isOkRingShape = (m) => m.tiDist <= 0.30 && m.other3Avg >= 1.42;
+const isPeaceShape = (m) => m.idxExt >= 1.48 && m.midExt >= 1.48 && m.ringExt <= 1.15 && m.pinkyExt <= 1.15 && m.imSpread >= 0.32;
+const isRockShape = (m) => m.idxExt >= 1.48 && m.pinkyExt >= 1.40 && m.midExt <= 1.32 && m.ringExt <= 1.32;
+const isShakaShape = (m) => m.tAng >= 34 && m.pinkyExt >= 1.40 && m.idxExt <= 1.28 && m.midExt <= 1.28 && m.ringExt <= 1.45;
 
 export const DOJO_GESTURES = [
   // --- Baked-in Core Boxing Gestures ---
@@ -21,9 +27,12 @@ export const DOJO_GESTURES = [
     role: "Rest / Twist=Roll",
     tip: "Curl all 4 fingers tight into a fist. Twist wrist ←/→ to roll.",
     checks: [
-      { key: "ext", op: "<=", val: 1.24, label: "EXT" },
+      { key: "ext",      op: "<=", val: 1.24, label: "EXT" },
+      { key: "idxExt",   op: "<=", val: 1.38, label: "IDX" },
+      { key: "midExt",   op: "<=", val: 1.38, label: "MID" },
+      { key: "pinkyExt", op: "<=", val: 1.38, label: "PNK" },
     ],
-    classify: (m) => m.ext < 1.24 && !(m.idxExt >= 1.50 && m.otherExt <= 1.35 && m.idxLead >= 0.35 && m.tAng >= 32 && m.jawGap >= 0.70),
+    classify: (m) => m.ext < 1.24 && m.idxExt <= 1.38 && m.midExt <= 1.38 && m.pinkyExt <= 1.38,
   },
   {
     id: "SNAKE",
@@ -36,9 +45,9 @@ export const DOJO_GESTURES = [
       { key: "ext",       op: ">=", val: 1.24, label: "EXT" },
       { key: "tAng",      op: "<=", val: 36,   label: "ANG°" },
       { key: "topSpread", op: "<=", val: 0.42, label: "TOP" },
-      { key: "jawGap",    op: ">=", val: 0.30, label: "JAW" },
+      { key: "tiDist",    op: ">=", val: 0.30, label: "T-I" },
     ],
-    classify: (m) => m.ext >= 1.24 && m.jawGap >= 0.30 && m.tAng < 36 && m.topSpread < 0.42,
+    classify: (m) => m.ext >= 1.24 && m.jawGap >= 0.30 && m.tAng < 36 && m.topSpread < 0.42 && !isOkRingShape(m),
   },
   {
     id: "FISH",
@@ -52,7 +61,7 @@ export const DOJO_GESTURES = [
       { key: "jawGap",    op: "<=", val: 0.30, label: "JAW" },
       { key: "topSpread", op: "<=", val: 0.48, label: "TOP" },
     ],
-    classify: (m) => m.ext >= 1.24 && m.jawGap < 0.30 && m.topSpread < 0.48,
+    classify: (m) => m.ext >= 1.24 && m.jawGap < 0.30 && m.topSpread < 0.48 && !isOkRingShape(m),
   },
   {
     id: "TEETH",
@@ -66,7 +75,7 @@ export const DOJO_GESTURES = [
       { key: "tAng",   op: ">=", val: 34,   label: "ANG°" },
       { key: "jawGap", op: ">=", val: 0.72, label: "JAW" },
     ],
-    classify: (m) => m.ext >= 1.24 && m.tAng >= 34 && m.jawGap >= 0.72 && !(m.idxExt >= 1.50 && m.otherExt <= 1.35 && m.idxLead >= 0.35),
+    classify: (m) => m.ext >= 1.24 && m.tAng >= 34 && m.jawGap >= 0.72 && !isJumpShape(m) && !isShakaShape(m),
   },
   {
     id: "JUMP",
@@ -77,12 +86,13 @@ export const DOJO_GESTURES = [
     tip: "Thumb out + index up, curl middle, ring, pinky.",
     checks: [
       { key: "idxExt",   op: ">=", val: 1.50, label: "IDX" },
+      { key: "midExt",   op: "<=", val: 1.28, label: "MID" },
       { key: "otherExt", op: "<=", val: 1.35, label: "OTH" },
       { key: "idxLead",  op: ">=", val: 0.35, label: "LEAD" },
       { key: "tAng",     op: ">=", val: 32,   label: "ANG°" },
       { key: "jawGap",   op: ">=", val: 0.70, label: "JAW" },
     ],
-    classify: (m) => m.idxExt >= 1.50 && m.otherExt <= 1.35 && m.idxLead >= 0.35 && m.tAng >= 32 && m.jawGap >= 0.70,
+    classify: isJumpShape,
   },
   {
     id: "STARFISH",
@@ -99,74 +109,78 @@ export const DOJO_GESTURES = [
     classify: (m) => m.ext >= 1.68 && m.topSpread >= 0.50 && m.jawGap >= 1.05,
   },
 
-  // --- Hypothesized New 3D-Invariant Gestures ---
-  {
-    id: "PEACE",
-    group: "new",
-    icon: "✌️",
-    name: "Peace / V-Split",
-    role: "Dash / 2nd Jump",
-    tip: "Extend & spread index + middle, curl ring + pinky.",
-    checks: [
-      { key: "idxExt",       op: ">=", val: 1.48, label: "IDX" },
-      { key: "midExt",       op: ">=", val: 1.48, label: "MID" },
-      { key: "ringPinkyAvg", op: "<=", val: 1.32, label: "R+P" },
-      { key: "imSpread",     op: ">=", val: 0.28, label: "I-M" },
-    ],
-    classify: (m) => m.idxExt >= 1.48 && m.midExt >= 1.48 && m.ringPinkyAvg <= 1.32 && m.imSpread >= 0.28,
-  },
-  {
-    id: "ROCK",
-    group: "new",
-    icon: "🤘",
-    name: "Rock / Horns",
-    role: "Ultimate / Super",
-    tip: "Extend index + pinky, curl middle + ring.",
-    checks: [
-      { key: "idxExt",     op: ">=", val: 1.48, label: "IDX" },
-      { key: "pinkyExt",   op: ">=", val: 1.38, label: "PNK" },
-      { key: "midRingAvg", op: "<=", val: 1.32, label: "M+R" },
-    ],
-    classify: (m) => m.idxExt >= 1.48 && m.pinkyExt >= 1.38 && m.midRingAvg <= 1.32,
-  },
-  {
-    id: "SHAKA",
-    group: "new",
-    icon: "🤙",
-    name: "Shaka / Call Me",
-    role: "Counter / Parry",
-    tip: "Thumb out + pinky extended, curl index/middle/ring.",
-    checks: [
-      { key: "tAng",     op: ">=", val: 36,   label: "ANG°" },
-      { key: "pinkyExt", op: ">=", val: 1.38, label: "PNK" },
-      { key: "mid3Avg",  op: "<=", val: 1.34, label: "I+M+R" },
-    ],
-    classify: (m) => m.tAng >= 36 && m.pinkyExt >= 1.38 && m.mid3Avg <= 1.34,
-  },
+  // --- Hypothesized New 3D-Invariant Gestures (calibrated from iPad p10/p50/p90) ---
   {
     id: "OK_RING",
     group: "new",
     icon: "👌",
     name: "OK Ring",
-    role: "Charge / Cancel",
-    tip: "Touch thumb tip to index tip, keep 3 back fingers open.",
+    role: "★ Easy · Spam",
+    tip: "Touch thumb tip to index tip, keep 3 back fingers open. (ti p50=0.19!)",
     checks: [
-      { key: "tiDist",    op: "<=", val: 0.34, label: "T-I" },
-      { key: "other3Avg", op: ">=", val: 1.45, label: "M+R+P" },
+      { key: "tiDist",    op: "<=", val: 0.30, label: "T-I" },
+      { key: "other3Avg", op: ">=", val: 1.42, label: "M+R+P" },
     ],
-    classify: (m) => m.tiDist <= 0.34 && m.other3Avg >= 1.45,
+    classify: isOkRingShape,
   },
   {
     id: "PALM_BACK",
     group: "new",
     icon: "🤚",
     name: "Back of Hand",
-    role: "Stance Toggle",
-    tip: "Flip your palm away from the camera (flips normal z).",
+    role: "★ Easy · Stance",
+    tip: "Flip palm away from camera (orthogonal modifier! pnz p50=-0.70 vs +0.99 front).",
     checks: [
-      { key: "palmNz", op: "<=", val: -0.18, label: "PNZ" },
+      { key: "palmNz", op: "<=", val: -0.22, label: "PNZ" },
     ],
-    classify: (m) => m.palmNz <= -0.18,
+    classify: (m) => m.palmNz <= -0.22,
+  },
+  {
+    id: "PEACE",
+    group: "new",
+    icon: "✌️",
+    name: "Peace / V-Split",
+    role: "Mid · Dash/2nd Jmp",
+    tip: "Extend & spread index + middle, curl ring + pinky.",
+    checks: [
+      { key: "idxExt",   op: ">=", val: 1.48, label: "IDX" },
+      { key: "midExt",   op: ">=", val: 1.48, label: "MID" },
+      { key: "ringExt",  op: "<=", val: 1.15, label: "RNG" },
+      { key: "pinkyExt", op: "<=", val: 1.15, label: "PNK" },
+      { key: "imSpread", op: ">=", val: 0.32, label: "I-M" },
+    ],
+    classify: isPeaceShape,
+  },
+  {
+    id: "SHAKA",
+    group: "new",
+    icon: "🤙",
+    name: "Shaka / Call Me",
+    role: "Special · Parry",
+    tip: "Thumb out + pinky extended, curl index + middle.",
+    checks: [
+      { key: "tAng",     op: ">=", val: 34,   label: "ANG°" },
+      { key: "pinkyExt", op: ">=", val: 1.40, label: "PNK" },
+      { key: "idxExt",   op: "<=", val: 1.28, label: "IDX" },
+      { key: "midExt",   op: "<=", val: 1.28, label: "MID" },
+      { key: "ringExt",  op: "<=", val: 1.45, label: "RNG" },
+    ],
+    classify: isShakaShape,
+  },
+  {
+    id: "ROCK",
+    group: "new",
+    icon: "🤘",
+    name: "Rock / Horns",
+    role: "Special · Ult",
+    tip: "Extend index + pinky, curl middle + ring. Hard to trigger accidentally!",
+    checks: [
+      { key: "idxExt",   op: ">=", val: 1.48, label: "IDX" },
+      { key: "pinkyExt", op: ">=", val: 1.40, label: "PNK" },
+      { key: "midExt",   op: "<=", val: 1.32, label: "MID" },
+      { key: "ringExt",  op: "<=", val: 1.32, label: "RNG" },
+    ],
+    classify: isRockShape,
   },
 ];
 
@@ -239,8 +253,8 @@ function emptyStats() {
 
 export class DojoTracker {
   constructor() {
-    this.targetId = "JUMP";
-    this.selectedIds = new Set(["JUMP", "FIST", "SNAKE", "FISH", "TEETH"]);
+    this.targetId = "OK_RING";
+    this.selectedIds = new Set(["OK_RING", "PALM_BACK", "PEACE", "JUMP", "FIST", "SNAKE"]);
     this.holdGoalMs = 450;
     this.scoredCurrentHold = false;
     this.smooth = null;
@@ -355,8 +369,13 @@ export class DojoTracker {
         if (now - st.lastTransitionAt < 180) st.flickers++;
         st.lastTransitionAt = now;
       }
-      for (const other of allMatched) {
-        if (other !== target.id) st.collisions[other] = (st.collisions[other] || 0) + 1;
+      // PALM_BACK is an orthogonal orientation modifier, not a competing finger shape
+      if (target.id !== "PALM_BACK") {
+        for (const other of allMatched) {
+          if (other !== target.id && other !== "PALM_BACK") {
+            st.collisions[other] = (st.collisions[other] || 0) + 1;
+          }
+        }
       }
       for (const k of Object.keys(st.dists)) {
         const arr = st.dists[k];
