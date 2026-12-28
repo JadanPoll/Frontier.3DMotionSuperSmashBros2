@@ -364,6 +364,7 @@ export class MotionEvaluator {
     const fingerExts = f4.map((i) => Math.hypot(lmIso[i].x - w.x, lmIso[i].y - w.y, (lmIso[i].z || 0) - (w.z || 0)) / sc);
     const idxExtRaw = fingerExts[0];
     const midExtRaw = fingerExts[1];
+    const pinkyExtRaw = fingerExts[3];
     const otherExtRaw = (fingerExts[1] + fingerExts[2] + fingerExts[3]) / 3;
     const extRaw = (fingerExts[0] + fingerExts[1] + fingerExts[2] + fingerExts[3]) * 0.25;
 
@@ -379,7 +380,7 @@ export class MotionEvaluator {
     // EMA smoothing cuts real iPad MediaPipe jitter down ~3x with minimal lag!
     const alpha = 0.35;
     if (!this.boxSmooth) {
-      this.boxSmooth = { jaw: jawRaw, top: topRaw, ext: extRaw, tAng: tAngRaw, idxExt: idxExtRaw, midExt: midExtRaw, otherExt: otherExtRaw };
+      this.boxSmooth = { jaw: jawRaw, top: topRaw, ext: extRaw, tAng: tAngRaw, idxExt: idxExtRaw, midExt: midExtRaw, pinkyExt: pinkyExtRaw, otherExt: otherExtRaw };
     } else {
       this.boxSmooth.jaw += alpha * (jawRaw - this.boxSmooth.jaw);
       this.boxSmooth.top += alpha * (topRaw - this.boxSmooth.top);
@@ -387,6 +388,7 @@ export class MotionEvaluator {
       this.boxSmooth.tAng += alpha * (tAngRaw - this.boxSmooth.tAng);
       this.boxSmooth.idxExt = (this.boxSmooth.idxExt ?? idxExtRaw) + alpha * (idxExtRaw - (this.boxSmooth.idxExt ?? idxExtRaw));
       this.boxSmooth.midExt = (this.boxSmooth.midExt ?? midExtRaw) + alpha * (midExtRaw - (this.boxSmooth.midExt ?? midExtRaw));
+      this.boxSmooth.pinkyExt = (this.boxSmooth.pinkyExt ?? pinkyExtRaw) + alpha * (pinkyExtRaw - (this.boxSmooth.pinkyExt ?? pinkyExtRaw));
       this.boxSmooth.otherExt = (this.boxSmooth.otherExt ?? otherExtRaw) + alpha * (otherExtRaw - (this.boxSmooth.otherExt ?? otherExtRaw));
     }
     const jawGap = this.boxSmooth.jaw;
@@ -395,6 +397,7 @@ export class MotionEvaluator {
     const tAng = this.boxSmooth.tAng;
     const idxExt = this.boxSmooth.idxExt;
     const midExt = this.boxSmooth.midExt;
+    const pinkyExt = this.boxSmooth.pinkyExt;
     const otherExt = this.boxSmooth.otherExt;
     const idxLead = idxExt - otherExt;
 
@@ -417,15 +420,15 @@ export class MotionEvaluator {
     // Real-data calibrated shape classification:
     //   JUMP:  L-shape (thumb swung out + index extended, middle/ring/pinky curled — photo-3!)
     //          Checked BEFORE FIST because avg EXT (~1.27) sits inside fistStay (< 1.38).
-    //          midExt <= 1.28 prevents PEACE (mid 1.62..2.10) from ever colliding with JUMP.
+    //          midExt <= 1.28 blocks PEACE, pinkyExt <= 1.15 blocks ILY.
     //   FIST:  ext < 1.24 (most rotation-stable invariant!)
     //   FISH:  jaw < 0.30, ext >= 1.24
     //   TEETH: thumb genuinely swung OUT (tAng >= 34°) AND tips separated (jaw >= 0.72)
     //   SNAKE: extended paddle with thumb tucked parallel to palm (tAng < 36°), even at EXT=2.1!
     //   STAR:  wide open 5-finger palm (reserved for future move!)
     const prevShape = this.boxState.shape;
-    const jumpEnter = tier === "full" && idxExt >= 1.50 && midExt <= 1.28 && otherExt <= 1.35 && idxLead >= 0.35 && tAng >= 32 && jawGap >= 0.70;
-    const jumpStay = tier === "full" && prevShape === "JUMP" && idxExt >= 1.38 && midExt <= 1.38 && otherExt <= 1.45 && idxLead >= 0.25 && tAng >= 24 && jawGap >= 0.58;
+    const jumpEnter = tier === "full" && idxExt >= 1.50 && midExt <= 1.28 && pinkyExt <= 1.15 && otherExt <= 1.35 && idxLead >= 0.35 && tAng >= 32 && jawGap >= 0.70;
+    const jumpStay = tier === "full" && prevShape === "JUMP" && idxExt >= 1.38 && midExt <= 1.38 && pinkyExt <= 1.25 && otherExt <= 1.45 && idxLead >= 0.25 && tAng >= 24 && jawGap >= 0.58;
     const isJumpL = jumpEnter || jumpStay;
 
     const fistEnter = ext < 1.24;

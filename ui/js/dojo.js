@@ -15,16 +15,16 @@ const quantile = (arr, q) => {
 };
 
 // Shared sub-predicates so mutually exclusive shapes never collide.
-const isJumpShape = (m) => m.idxExt >= 1.50 && m.midExt <= 1.28 && m.otherExt <= 1.35 && m.idxLead >= 0.35 && m.tAng >= 32 && m.jawGap >= 0.70;
+const isJumpShape = (m) => m.idxExt >= 1.50 && m.midExt <= 1.28 && m.pinkyExt <= 1.15 && m.otherExt <= 1.35 && m.idxLead >= 0.35 && m.tAng >= 32 && m.jawGap >= 0.70;
 const isPeaceShape = (m) => m.idxExt >= 1.48 && m.midExt >= 1.48 && m.ringExt <= 1.15 && m.pinkyExt <= 1.15 && m.imSpread >= 0.32;
 const isUBladeShape = (m) => m.idxExt >= 1.48 && m.midExt >= 1.48 && m.ringExt <= 1.15 && m.pinkyExt <= 1.15 && m.imSpread < 0.28;
 const isIndexOnlyShape = (m) => m.idxExt >= 1.50 && m.midExt <= 1.28 && m.ringExt <= 1.25 && m.pinkyExt <= 1.25 && m.tAng < 32;
 const isMiddleOnlyShape = (m) => m.midExt >= 1.50 && m.idxExt <= 1.28 && m.ringExt <= 1.25 && m.pinkyExt <= 1.25;
 const isPinkyOnlyShape = (m) => m.pinkyExt >= 1.40 && m.idxExt <= 1.28 && m.midExt <= 1.28 && m.ringExt <= 1.35 && m.tAng < 34;
-const isStarfishShape = (m) => m.ext >= 1.68 && m.topSpread >= 0.50 && m.jawGap >= 1.05 && !isVulcanShape(m);
+const isStarfishShape = (m) => m.ext >= 1.68 && m.topSpread >= 0.50 && m.jawGap >= 1.05 && !isVulcanShape(m) && !isThreeWShape(m);
 const isThreeWShape = (m) => m.idxExt >= 1.46 && m.midExt >= 1.48 && m.ringExt >= 1.42 && m.pinkyExt <= 0.95;
 const isThreeBackShape = (m) => m.idxExt <= 1.28 && m.midExt >= 1.46 && m.ringExt >= 1.42 && m.pinkyExt >= 1.38 && m.tiDist > 0.32;
-const isRingDropShape = (m) => m.idxExt >= 1.46 && m.midExt >= 1.46 && m.ringExt <= 1.26 && m.pinkyExt >= 1.38;
+const isRingDropShape = (m) => m.idxExt >= 1.46 && m.midExt >= 1.46 && m.ringExt <= 1.26 && m.pinkyExt >= 1.38 && !isRingOkShape(m);
 const isRockShape = (m) => m.idxExt >= 1.48 && m.pinkyExt >= 1.40 && m.midExt <= 1.32 && m.ringExt <= 1.32 && m.tAng < 46;
 const isIlyShape = (m) => m.idxExt >= 1.48 && m.pinkyExt >= 1.40 && m.midExt <= 1.32 && m.ringExt <= 1.32 && m.tAng >= 46;
 const isShakaShape = (m) => m.tAng >= 34 && m.pinkyExt >= 1.40 && m.idxExt <= 1.28 && m.midExt <= 1.28 && m.ringExt <= 1.45;
@@ -40,7 +40,7 @@ const closestThumbTip = (m) => {
 const isOkRingShape = (m) => { const [k, d] = closestThumbTip(m); return k === "i" && d <= 0.30 && m.other3Avg >= 1.42; };
 const isMidOkShape = (m) => { const [k, d] = closestThumbTip(m); return k === "m" && d <= 0.32 && m.idxExt >= 1.42 && m.ringExt >= 1.38 && m.pinkyExt >= 1.34; };
 const isRingOkShape = (m) => { const [k, d] = closestThumbTip(m); return k === "r" && d <= 0.32 && m.idxExt >= 1.42 && m.midExt >= 1.42 && m.pinkyExt >= 1.34; };
-const isPinkyOkShape = (m) => { const [k, d] = closestThumbTip(m); return k === "p" && d <= 0.32 && m.idxExt >= 1.42 && m.midExt >= 1.42 && m.ringExt >= 1.38; };
+const isPinkyOkShape = (m) => { const [k, d] = closestThumbTip(m); return k === "p" && d <= 0.32 && m.idxExt >= 1.42 && m.midExt >= 1.42 && m.ringExt >= 1.38 && !isThreeWShape(m); };
 const isVulcanShape = (m) => m.idxExt >= 1.48 && m.midExt >= 1.50 && m.ringExt >= 1.44 && m.pinkyExt >= 1.36 && m.mrSpread >= 0.42 && m.mrRatio >= 1.35;
 
 // Visual 5-finger diagram helper: renders crisp mini hand silhouettes (no guessing what "Scout 3" means!)
@@ -137,7 +137,7 @@ export const DOJO_GESTURES = [
       { key: "topSpread", op: "<=", val: 0.42, label: "TOP" },
       { key: "tiDist",    op: ">=", val: 0.30, label: "T-I" },
     ],
-    classify: (m) => m.ext >= 1.24 && m.jawGap >= 0.30 && m.tAng < 36 && m.topSpread < 0.42 && !isOkRingShape(m) && !isMidOkShape(m) && !isRingOkShape(m) && !isPinkyOkShape(m),
+    classify: (m) => m.ext >= 1.24 && m.jawGap >= 0.30 && m.tAng < 36 && m.topSpread < 0.42 && !isOkRingShape(m) && !isMidOkShape(m) && !isRingOkShape(m) && !isPinkyOkShape(m) && !isVulcanShape(m),
   },
   {
     id: "FISH",
@@ -165,7 +165,7 @@ export const DOJO_GESTURES = [
       { key: "tAng",   op: ">=", val: 34,   label: "ANG°" },
       { key: "jawGap", op: ">=", val: 0.72, label: "JAW" },
     ],
-    classify: (m) => m.ext >= 1.24 && m.tAng >= 34 && m.jawGap >= 0.72 && !isJumpShape(m) && !isShakaShape(m) && !isIlyShape(m) && !isPeaceShape(m) && !isUBladeShape(m) && !isStarfishShape(m),
+    classify: (m) => m.ext >= 1.24 && m.tAng >= 34 && m.jawGap >= 0.72 && !isJumpShape(m) && !isShakaShape(m) && !isIlyShape(m) && !isPeaceShape(m) && !isUBladeShape(m) && !isStarfishShape(m) && !isThreeWShape(m) && !isThreeBackShape(m) && !isRingDropShape(m) && !isVulcanShape(m),
   },
   {
     id: "JUMP",
@@ -177,6 +177,7 @@ export const DOJO_GESTURES = [
     checks: [
       { key: "idxExt",   op: ">=", val: 1.50, label: "IDX" },
       { key: "midExt",   op: "<=", val: 1.28, label: "MID" },
+      { key: "pinkyExt", op: "<=", val: 1.15, label: "PNK" },
       { key: "otherExt", op: "<=", val: 1.35, label: "OTH" },
       { key: "idxLead",  op: ">=", val: 0.35, label: "LEAD" },
       { key: "tAng",     op: ">=", val: 32,   label: "ANG°" },
@@ -196,7 +197,7 @@ export const DOJO_GESTURES = [
       { key: "topSpread", op: ">=", val: 0.50, label: "TOP" },
       { key: "jawGap",    op: ">=", val: 1.05, label: "JAW" },
     ],
-    classify: (m) => m.ext >= 1.68 && m.topSpread >= 0.50 && m.jawGap >= 1.05 && !isVulcanShape(m),
+    classify: isStarfishShape,
   },
 
   // --- Rotation-Safe (3D-Robust Binary Masks & Huge Margins) ---
