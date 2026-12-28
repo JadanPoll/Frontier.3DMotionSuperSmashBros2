@@ -1,5 +1,6 @@
 // Pure 3D-invariant gesture lab & diagnostics engine for the Dojo tab.
-// Every metric is rotation-, scale-, and aspect-invariant (computed on isotropic 3D landmarks).
+// Includes BOTH baked-in core boxing gestures AND hypothesized new 3D-invariant gestures,
+// plus multi-select target practice with hold-to-score auto-advance.
 
 const dist3 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, (a.z || 0) - (b.z || 0));
 
@@ -11,8 +12,65 @@ const quantile = (arr, q) => {
 };
 
 export const DOJO_GESTURES = [
+  // --- Baked-in Core Boxing Gestures ---
+  {
+    id: "FIST",
+    group: "core",
+    icon: "👊",
+    name: "Fist",
+    role: "Rest / Twist=Roll",
+    tip: "Curl all 4 fingers tight into a fist. Twist wrist ←/→ to roll.",
+    checks: [
+      { key: "ext", op: "<=", val: 1.24, label: "EXT" },
+    ],
+    classify: (m) => m.ext < 1.24 && !(m.idxExt >= 1.50 && m.otherExt <= 1.35 && m.idxLead >= 0.35 && m.tAng >= 32 && m.jawGap >= 0.70),
+  },
+  {
+    id: "SNAKE",
+    group: "core",
+    icon: "🐍",
+    name: "Snake",
+    role: "A (Attacks)",
+    tip: "Extend all 4 fingers flat with thumb tucked parallel along palm.",
+    checks: [
+      { key: "ext",       op: ">=", val: 1.24, label: "EXT" },
+      { key: "tAng",      op: "<=", val: 36,   label: "ANG°" },
+      { key: "topSpread", op: "<=", val: 0.42, label: "TOP" },
+      { key: "jawGap",    op: ">=", val: 0.30, label: "JAW" },
+    ],
+    classify: (m) => m.ext >= 1.24 && m.jawGap >= 0.30 && m.tAng < 36 && m.topSpread < 0.42,
+  },
+  {
+    id: "FISH",
+    group: "core",
+    icon: "🐟",
+    name: "Fish",
+    role: "Z (Grab)",
+    tip: "Close thumb tip onto index+middle fingertips (beak pinch).",
+    checks: [
+      { key: "ext",       op: ">=", val: 1.24, label: "EXT" },
+      { key: "jawGap",    op: "<=", val: 0.30, label: "JAW" },
+      { key: "topSpread", op: "<=", val: 0.48, label: "TOP" },
+    ],
+    classify: (m) => m.ext >= 1.24 && m.jawGap < 0.30 && m.topSpread < 0.48,
+  },
+  {
+    id: "TEETH",
+    group: "core",
+    icon: "🦷",
+    name: "Teeth",
+    role: "B (Specials)",
+    tip: "Open thumb wide AWAY from extended fingers (mouth open).",
+    checks: [
+      { key: "ext",    op: ">=", val: 1.24, label: "EXT" },
+      { key: "tAng",   op: ">=", val: 34,   label: "ANG°" },
+      { key: "jawGap", op: ">=", val: 0.72, label: "JAW" },
+    ],
+    classify: (m) => m.ext >= 1.24 && m.tAng >= 34 && m.jawGap >= 0.72 && !(m.idxExt >= 1.50 && m.otherExt <= 1.35 && m.idxLead >= 0.35),
+  },
   {
     id: "JUMP",
+    group: "core",
     icon: "👆",
     name: "L-Shape / Gun",
     role: "Jump",
@@ -27,7 +85,24 @@ export const DOJO_GESTURES = [
     classify: (m) => m.idxExt >= 1.50 && m.otherExt <= 1.35 && m.idxLead >= 0.35 && m.tAng >= 32 && m.jawGap >= 0.70,
   },
   {
+    id: "STARFISH",
+    group: "core",
+    icon: "⭐",
+    name: "Starfish",
+    role: "Reserved",
+    tip: "Spread all 5 fingers wide apart.",
+    checks: [
+      { key: "ext",       op: ">=", val: 1.68, label: "EXT" },
+      { key: "topSpread", op: ">=", val: 0.50, label: "TOP" },
+      { key: "jawGap",    op: ">=", val: 1.05, label: "JAW" },
+    ],
+    classify: (m) => m.ext >= 1.68 && m.topSpread >= 0.50 && m.jawGap >= 1.05,
+  },
+
+  // --- Hypothesized New 3D-Invariant Gestures ---
+  {
     id: "PEACE",
+    group: "new",
     icon: "✌️",
     name: "Peace / V-Split",
     role: "Dash / 2nd Jump",
@@ -42,6 +117,7 @@ export const DOJO_GESTURES = [
   },
   {
     id: "ROCK",
+    group: "new",
     icon: "🤘",
     name: "Rock / Horns",
     role: "Ultimate / Super",
@@ -55,6 +131,7 @@ export const DOJO_GESTURES = [
   },
   {
     id: "SHAKA",
+    group: "new",
     icon: "🤙",
     name: "Shaka / Call Me",
     role: "Counter / Parry",
@@ -68,6 +145,7 @@ export const DOJO_GESTURES = [
   },
   {
     id: "OK_RING",
+    group: "new",
     icon: "👌",
     name: "OK Ring",
     role: "Charge / Cancel",
@@ -80,6 +158,7 @@ export const DOJO_GESTURES = [
   },
   {
     id: "PALM_BACK",
+    group: "new",
     icon: "🤚",
     name: "Back of Hand",
     role: "Stance Toggle",
@@ -88,19 +167,6 @@ export const DOJO_GESTURES = [
       { key: "palmNz", op: "<=", val: -0.18, label: "PNZ" },
     ],
     classify: (m) => m.palmNz <= -0.18,
-  },
-  {
-    id: "STARFISH",
-    icon: "⭐",
-    name: "Starfish",
-    role: "Reserved",
-    tip: "Spread all 5 fingers wide apart.",
-    checks: [
-      { key: "ext",       op: ">=", val: 1.68, label: "EXT" },
-      { key: "topSpread", op: ">=", val: 0.50, label: "TOP" },
-      { key: "jawGap",    op: ">=", val: 1.05, label: "JAW" },
-    ],
-    classify: (m) => m.ext >= 1.68 && m.topSpread >= 0.50 && m.jawGap >= 1.05,
   },
 ];
 
@@ -157,6 +223,7 @@ function emptyStats() {
     samples: 0,
     matches: 0,
     attempts: 0,
+    scored: 0,
     flickers: 0,
     curHoldMs: 0,
     peakHoldMs: 0,
@@ -172,7 +239,10 @@ function emptyStats() {
 
 export class DojoTracker {
   constructor() {
-    this.targetId = DOJO_GESTURES[0].id;
+    this.targetId = "JUMP";
+    this.selectedIds = new Set(["JUMP", "FIST", "SNAKE", "FISH", "TEETH"]);
+    this.holdGoalMs = 450;
+    this.scoredCurrentHold = false;
     this.smooth = null;
     this.lastMetrics = null;
     this.lastMatched = [];
@@ -180,7 +250,43 @@ export class DojoTracker {
   }
 
   setTarget(id) {
-    if (this.stats[id]) this.targetId = id;
+    if (!this.stats[id]) return;
+    this.targetId = id;
+    this.selectedIds.add(id);
+    this.scoredCurrentHold = false;
+  }
+
+  toggleSelected(id) {
+    if (!this.stats[id]) return;
+    if (this.selectedIds.has(id)) {
+      if (this.selectedIds.size > 1) {
+        this.selectedIds.delete(id);
+        if (this.targetId === id) this.targetId = [...this.selectedIds][0];
+      }
+    } else {
+      this.selectedIds.add(id);
+      this.targetId = id;
+    }
+    this.scoredCurrentHold = false;
+  }
+
+  selectPreset(group) {
+    const ids = group === "all"
+      ? DOJO_GESTURES.map((g) => g.id)
+      : DOJO_GESTURES.filter((g) => g.group === group).map((g) => g.id);
+    if (!ids.length) return;
+    this.selectedIds = new Set(ids);
+    if (!this.selectedIds.has(this.targetId)) this.targetId = ids[0];
+    this.scoredCurrentHold = false;
+  }
+
+  nextTarget() {
+    const list = DOJO_GESTURES.map((g) => g.id).filter((id) => this.selectedIds.has(id));
+    if (!list.length) return this.getTarget();
+    const idx = Math.max(0, list.indexOf(this.targetId));
+    this.targetId = list[(idx + 1) % list.length];
+    this.scoredCurrentHold = false;
+    return this.getTarget();
   }
 
   getTarget() {
@@ -189,18 +295,29 @@ export class DojoTracker {
 
   resetTarget(id = this.targetId) {
     if (this.stats[id]) this.stats[id] = emptyStats();
+    this.scoredCurrentHold = false;
   }
 
   resetAll() {
     this.smooth = null;
     this.lastMetrics = null;
     this.lastMatched = [];
+    this.scoredCurrentHold = false;
     this.stats = Object.fromEntries(DOJO_GESTURES.map((g) => [g.id, emptyStats()]));
   }
 
   update(lmIso, now = performance.now(), dtMs = 16.67) {
     if (!lmIso) {
-      return { target: this.getTarget(), matched: false, metrics: this.lastMetrics, stats: this.stats[this.targetId], allMatched: [] };
+      return {
+        target: this.getTarget(),
+        matched: false,
+        justHit: false,
+        scoredAdvance: false,
+        holdProgress: 0,
+        metrics: this.lastMetrics,
+        stats: this.stats[this.targetId],
+        allMatched: [],
+      };
     }
     const raw = computeDojoMetrics(lmIso);
     const alpha = 0.35;
@@ -222,6 +339,7 @@ export class DojoTracker {
     const st = this.stats[target.id];
     const matched = allMatched.includes(target.id);
     let justHit = false;
+    let scoredAdvance = false;
 
     st.samples++;
     if (matched) {
@@ -233,18 +351,26 @@ export class DojoTracker {
       if (!st.wasMatch) {
         st.attempts++;
         justHit = true;
+        this.scoredCurrentHold = false;
         if (now - st.lastTransitionAt < 180) st.flickers++;
         st.lastTransitionAt = now;
       }
-      // Track collisions with other gestures while target is matched
       for (const other of allMatched) {
         if (other !== target.id) st.collisions[other] = (st.collisions[other] || 0) + 1;
       }
-      // Keep bounded distribution samples for p10/p50/p90 export
       for (const k of Object.keys(st.dists)) {
         const arr = st.dists[k];
         if (arr.length < 300) arr.push(m[k]);
         else arr[st.matches % 300] = m[k];
+      }
+      if (!this.scoredCurrentHold && st.curHoldMs >= this.holdGoalMs) {
+        this.scoredCurrentHold = true;
+        st.scored++;
+        st.curHoldMs = 0;
+        if (this.selectedIds.size > 1) {
+          scoredAdvance = true;
+          this.nextTarget();
+        }
       }
     } else {
       if (st.wasMatch) {
@@ -253,16 +379,26 @@ export class DojoTracker {
       }
       st.curHoldMs = 0;
       st.curStreak = 0;
+      this.scoredCurrentHold = false;
     }
     st.wasMatch = matched;
     st.hist.push(matched ? 1 : 0);
     if (st.hist.length > 80) st.hist.shift();
 
-    return { target, matched, justHit, metrics: m, stats: st, allMatched };
+    return {
+      target: this.getTarget(),
+      matched,
+      justHit,
+      scoredAdvance,
+      holdProgress: Math.min(1, st.curHoldMs / this.holdGoalMs),
+      metrics: m,
+      stats: this.stats[this.targetId],
+      allMatched,
+    };
   }
 
   exportReport() {
-    const lines = [`DOJO REPORT target=${this.targetId}`];
+    const lines = [`DOJO REPORT target=${this.targetId} selected=[${[...this.selectedIds].join(",")}]`];
     for (const g of DOJO_GESTURES) {
       const st = this.stats[g.id];
       if (!st.samples) continue;
@@ -274,7 +410,7 @@ export class DojoTracker {
         return `${quantile(a, 0.1).toFixed(dec)}/${quantile(a, 0.5).toFixed(dec)}/${quantile(a, 0.9).toFixed(dec)}`;
       };
       lines.push(
-        `${g.id}: n=${st.samples} match=${st.matches}(${rate}%) att=${st.attempts} peak=${Math.round(st.peakHoldMs)}ms flk=${st.flickers} col=[${cols}]`
+        `${g.id}: n=${st.samples} match=${st.matches}(${rate}%) att=${st.attempts} ok=${st.scored} peak=${Math.round(st.peakHoldMs)}ms flk=${st.flickers} col=[${cols}]`
       );
       if (st.matches > 0) {
         lines.push(

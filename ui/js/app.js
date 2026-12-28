@@ -313,6 +313,7 @@ function setModeUI(mode) {
 function updateModeHud() {
   $("sealHud").classList.toggle("hidden", appMode !== "jutsu");
   $("zoneSrcBtn").classList.toggle("hidden", appMode !== "zones");
+  $("dojoPanel")?.classList.toggle("hidden", appMode !== "dojo");
   $("zoneSrcBtn").textContent = zonesInput === "body" ? "🧍 Body" : "🤏 Hand";
 }
 
@@ -910,37 +911,54 @@ if (dojoGrid) {
     btn.type = "button";
     btn.className = "dojo-card";
     btn.dataset.dojoId = g.id;
-    btn.innerHTML = `<div class="d-top"><span>${g.icon} ${g.name}</span><span class="mono" data-rate>0%</span></div><div class="d-role">${g.role}</div>`;
+    btn.innerHTML = `<div class="d-top"><span>${g.icon} ${g.name}</span><span class="mono" data-rate>—</span></div><div class="d-role"><span>${g.role}</span><span data-ok>0✓</span></div>`;
     btn.onclick = () => {
-      dojo.setTarget(g.id);
-      renderDojoPanel({ target: dojo.getTarget(), matched: false, metrics: dojo.lastMetrics, stats: dojo.stats[g.id], allMatched: dojo.lastMatched });
+      dojo.toggleSelected(g.id);
+      renderDojoPanel({
+        target: dojo.getTarget(),
+        matched: dojo.lastMatched.includes(dojo.targetId),
+        holdProgress: 0,
+        metrics: dojo.lastMetrics,
+        stats: dojo.stats[dojo.targetId],
+        allMatched: dojo.lastMatched,
+      });
     };
     dojoGrid.appendChild(btn);
   }
 }
 
 function renderDojoPanel(snap) {
-  const { target, matched, metrics, stats, allMatched } = snap;
+  const { target, matched, scoredAdvance, holdProgress = 0, metrics, stats, allMatched } = snap;
   if (!$("dojoPanel") || !target || !stats) return;
+  if (scoredAdvance) {
+    sfx.play("seal");
+    callout(`NICE! NEXT → ${target.icon} ${target.name}`, "#4ade80", 38);
+  }
+  if ($("dojoTargetName")) $("dojoTargetName").textContent = `${target.icon} ${target.name} (${target.role})`;
+  if ($("dojoHoldBar")) $("dojoHoldBar").style.width = `${Math.round(holdProgress * 100)}%`;
   const badge = $("dojoBadge");
   if (badge) {
     badge.textContent = matched ? `MATCHED · ${Math.round(stats.curHoldMs)}ms` : (metrics ? "READY" : "NO HAND");
     badge.classList.toggle("on", !!matched);
   }
-  if ($("dojoTip")) $("dojoTip").textContent = `${target.icon} ${target.name} (${target.role}): ${target.tip}`;
+  if ($("dojoTip")) $("dojoTip").textContent = `${target.tip} · Selected: ${dojo.selectedIds.size}/${DOJO_GESTURES.length}`;
   if (dojoGrid) {
     dojoGrid.querySelectorAll(".dojo-card").forEach((c) => {
       const id = c.dataset.dojoId;
       const st = dojo.stats[id];
+      c.classList.toggle("selected", dojo.selectedIds.has(id));
       c.classList.toggle("active", id === target.id);
       c.classList.toggle("matched", allMatched.includes(id));
       const rateEl = c.querySelector("[data-rate]");
       if (rateEl) rateEl.textContent = st?.samples ? `${Math.round((st.matches / st.samples) * 100)}%` : "—";
+      const okEl = c.querySelector("[data-ok]");
+      if (okEl) okEl.textContent = `${st?.scored || 0}✓`;
     });
   }
   const stab = stats.samples ? ((stats.matches / stats.samples) * 100).toFixed(0) : "0";
   if ($("dojoStats")) {
     $("dojoStats").innerHTML = [
+      `<span class="dojo-stat">OK <strong>${stats.scored}</strong></span>`,
       `<span class="dojo-stat">ATT <strong>${stats.attempts}</strong></span>`,
       `<span class="dojo-stat">STAB <strong>${stab}%</strong></span>`,
       `<span class="dojo-stat">PEAK <strong>${Math.round(stats.peakHoldMs)}ms</strong></span>`,
@@ -955,7 +973,7 @@ function renderDojoPanel(snap) {
     const bw = spark.width / 80;
     for (let i = 0; i < h.length; i++) {
       sc.fillStyle = h[i] ? "#4ade80" : "rgba(148,163,184,0.22)";
-      sc.fillRect(i * bw, h[i] ? 3 : 16, Math.max(1.5, bw - 1), h[i] ? 22 : 9);
+      sc.fillRect(i * bw, h[i] ? 3 : 14, Math.max(1.5, bw - 1), h[i] ? 18 : 7);
     }
   }
   if ($("dojoMetrics") && metrics) {
@@ -973,14 +991,20 @@ function renderDojoPanel(snap) {
   }
 }
 
-if ($("dojoResetBtn")) $("dojoResetBtn").onclick = () => {
-  dojo.resetTarget();
-  renderDojoPanel({ target: dojo.getTarget(), matched: false, metrics: dojo.lastMetrics, stats: dojo.stats[dojo.targetId], allMatched: [] });
-};
-if ($("dojoResetAllBtn")) $("dojoResetAllBtn").onclick = () => {
-  dojo.resetAll();
-  renderDojoPanel({ target: dojo.getTarget(), matched: false, metrics: null, stats: dojo.stats[dojo.targetId], allMatched: [] });
-};
+const refreshDojo = () => renderDojoPanel({
+  target: dojo.getTarget(),
+  matched: dojo.lastMatched.includes(dojo.targetId),
+  holdProgress: 0,
+  metrics: dojo.lastMetrics,
+  stats: dojo.stats[dojo.targetId],
+  allMatched: dojo.lastMatched,
+});
+if ($("dojoPresetCore")) $("dojoPresetCore").onclick = () => { dojo.selectPreset("core"); refreshDojo(); };
+if ($("dojoPresetNew")) $("dojoPresetNew").onclick = () => { dojo.selectPreset("new"); refreshDojo(); };
+if ($("dojoPresetAll")) $("dojoPresetAll").onclick = () => { dojo.selectPreset("all"); refreshDojo(); };
+if ($("dojoNextBtn")) $("dojoNextBtn").onclick = () => { dojo.nextTarget(); refreshDojo(); };
+if ($("dojoResetBtn")) $("dojoResetBtn").onclick = () => { dojo.resetTarget(); refreshDojo(); };
+if ($("dojoResetAllBtn")) $("dojoResetAllBtn").onclick = () => { dojo.resetAll(); refreshDojo(); };
 if ($("dojoCopyBtn")) $("dojoCopyBtn").onclick = async () => {
   const text = dojo.exportReport();
   try { await navigator.clipboard.writeText(text); callout("DOJO REPORT COPIED!", "#4ade80", 40); }
@@ -990,5 +1014,6 @@ if ($("dojoCopyBtn")) $("dojoCopyBtn").onclick = async () => {
 $("statChip").textContent = `${telemetry.totalFires()} fires`;
 updateLatBar("READY", 46);
 updateModeHud();
+refreshDojo();
 updateReplayUI();
 loop();
