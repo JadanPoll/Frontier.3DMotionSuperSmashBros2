@@ -105,8 +105,8 @@ export class MotionEvaluator {
       z: new EdgeLatch("box_z", { mode: "tap", cooldownMs: 260 }),
       shield: new EdgeLatch("box_shield", { mode: "hold", cooldownMs: 90 }),
       roll: new EdgeLatch("box_roll", { mode: "tap", cooldownMs: 210 }),
-      roll_f: new EdgeLatch("box_roll_f", { mode: "tap", cooldownMs: 440 }),
-      roll_b: new EdgeLatch("box_roll_b", { mode: "tap", cooldownMs: 440 }),
+      roll_f: new EdgeLatch("box_roll_f", { mode: "tap", cooldownMs: 480 }),
+      roll_b: new EdgeLatch("box_roll_b", { mode: "tap", cooldownMs: 480 }),
       jump: new EdgeLatch("box_jump", { mode: "tap", cooldownMs: 220 }),
       walk: new EdgeLatch("box_walk", { mode: "tap", cooldownMs: 95 }),
       smash: new EdgeLatch("box_smash", { mode: "tap", cooldownMs: 340 }),
@@ -126,7 +126,7 @@ export class MotionEvaluator {
     this.imState = { locked: false, dir: "NONE", agree: 0, gap: 0, split: false, dx: 0, dy: 0 };
     this.boxState = {
       shape: "IDLE", dir: "CENTER", jawGap: 0.5, topSpread: 0.4, ext: 1.7, tAng: 20, flatY: 1.0,
-      ang: 0, dAng: 0, prevAng: null, prevStrideSign: 0, stride: 0, rollNeutralAt: null,
+      ang: 0, dAng: 0, prevAng: null, prevStrideSign: 0, stride: 0,
       prevX: 0.5, prevY: null, lastMove: "READY", lastSpecialAt: -Infinity,
     };
     this.boxShapeGate = new VoteGate(5, 3);
@@ -147,7 +147,6 @@ export class MotionEvaluator {
     this.boxState.shape = "IDLE";
     this.boxState.prevAng = null;
     this.boxState.prevY = null;
-    this.boxState.rollNeutralAt = null;
     this.boxState.dAng = 0;
     this.boxState.prevStrideSign = 0;
     this.boxState.lastSpecialAt = -Infinity;
@@ -519,18 +518,14 @@ export class MotionEvaluator {
       return;
     }
 
-    // A roll's opposite wrist return is recovery, not a second roll. Re-arm after
-    // the wrist settles, then require a fresh flick after a longer lockout.
+    // Short global lockout suppresses the wrist's return flick from retriggering a roll.
+    // It affects rolls only; other moves remain available while the roll animates.
     if (activeShape === "FIST") {
       if (tier !== "compact") {
-        const lastDir = this.boxState.lastRollDir ?? 0;
         const sinceRoll = now - (this.boxState.lastRollAt ?? -Infinity);
-        const neutral = Math.abs(dAng) < 0.08;
-        if (neutral) this.boxState.rollNeutralAt ??= now;
-        else this.boxState.rollNeutralAt = null;
-        const settledAfterRoll = sinceRoll === Infinity || (sinceRoll >= 440 && this.boxState.rollNeutralAt !== null && now - this.boxState.rollNeutralAt >= 100);
-        const allowF = settledAfterRoll && !(lastDir === -1 && sinceRoll < 480);
-        const allowB = settledAfterRoll && !(lastDir === 1 && sinceRoll < 480);
+        const allowRoll = sinceRoll >= 480;
+        const allowF = allowRoll;
+        const allowB = allowRoll;
         const stRF = this.boxLatches.roll_f.update(dAng > 0.22 && allowF, Math.abs(dAng) < 0.08, now);
         const stRB = this.boxLatches.roll_b.update(dAng < -0.22 && allowB, Math.abs(dAng) < 0.08, now);
         if (stRF === "fire") {
