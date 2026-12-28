@@ -73,7 +73,7 @@ export class Locomotion3D {
   step({
     dt = 1 / 60, move = 0, turn = 0, jump = false, sprint = false,
     brake = false, crouch = false, pulse = false, dash = false,
-    okActive = false, tiltDeg = 0, sign = "READY",
+    okActive = false, tiltDeg = 0, hasHand = false, matchedList = [], sign = "READY",
   } = {}) {
     const clampDt = Math.min(0.05, Math.max(0.001, dt));
     this.activeSign = sign;
@@ -82,6 +82,12 @@ export class Locomotion3D {
     this.braking = brake;
     this.okActive = okActive;
     this.tiltDeg = tiltDeg;
+    this.hasHand = hasHand;
+    this.rawMove = move;
+    this.matchedList = matchedList;
+    this.pulseNow = pulse;
+    this.dashNow = dash;
+    this.jumpNow = jump;
 
     // When OK_RING is held, wrist roll/tilt turns smoothly outside ±14° deadzone!
     let effTurn = turn;
@@ -102,8 +108,11 @@ export class Locomotion3D {
     this.camYaw += dyaw * Math.min(1, clampDt * 7.5);
 
     const maxSpd = brake ? 0 : (crouch ? 5.4 : (this.sprinting ? 15.8 : 10.2));
-    // Gentle forward cruise while holding OK_RING outside brake/crouch so tilt-turning feels effortless!
-    const effMove = brake ? 0 : (Math.abs(move) > 0.05 ? move : (okActive ? 0.68 : 0));
+    // Natural intent: PEACE (Sprint) actually sprints forward; OK_RING cruises gently while tilt-steering!
+    const effMove = brake
+      ? 0
+      : (Math.abs(move) > 0.05 ? move : (this.sprinting ? 1.0 : (okActive ? 0.68 : 0)));
+    this.effMove = effMove;
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
 
     if (brake) {
@@ -281,11 +290,12 @@ export class Locomotion3D {
   }
 
   _drawTiltGauge(ctx, w, h) {
-    if (!this.okActive) return;
-    const gx = w - 110, gy = 98, rad = 42;
+    if (!this.hasHand && !this.okActive) return;
+    const gx = w - 84, gy = 104, rad = 36;
     ctx.save();
-    ctx.fillStyle = "rgba(255,255,255,0.88)";
-    ctx.strokeStyle = "rgba(15,23,42,0.18)";
+    ctx.globalAlpha = this.okActive ? 1 : 0.62;
+    ctx.fillStyle = "rgba(255,255,255,0.90)";
+    ctx.strokeStyle = this.okActive ? "rgba(2,132,199,0.55)" : "rgba(15,23,42,0.18)";
     ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.arc(gx, gy, rad + 10, Math.PI, 0); ctx.lineTo(gx + rad + 10, gy + 18); ctx.lineTo(gx - rad - 10, gy + 18); ctx.closePath();
     ctx.fill(); ctx.stroke();
@@ -293,22 +303,94 @@ export class Locomotion3D {
     // Deadzone stability lock arc (±14° around straight up)
     const up = -Math.PI / 2;
     const dzRad = (DEADZONE_DEG * Math.PI) / 180;
-    ctx.strokeStyle = this.tiltLocked ? "#16a34a" : "rgba(148,163,184,0.6)";
+    ctx.strokeStyle = this.okActive ? (this.tiltLocked ? "#16a34a" : "rgba(148,163,184,0.6)") : "rgba(148,163,184,0.45)";
     ctx.lineWidth = 6;
     ctx.beginPath(); ctx.arc(gx, gy, rad, up - dzRad, up + dzRad); ctx.stroke();
 
     // Active tilt needle
     const clamped = Math.max(-75, Math.min(75, this.tiltDeg));
     const na = up + (clamped * Math.PI) / 180;
-    ctx.strokeStyle = this.tiltLocked ? "#16a34a" : "#0284c7";
+    ctx.strokeStyle = !this.okActive ? "#64748b" : (this.tiltLocked ? "#16a34a" : "#0284c7");
     ctx.lineWidth = 3.5;
     ctx.lineCap = "round";
     ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(gx + Math.cos(na) * (rad - 2), gy + Math.sin(na) * (rad - 2)); ctx.stroke();
 
-    ctx.font = "700 10px ui-monospace, monospace";
+    ctx.font = "700 9.5px ui-monospace, monospace";
     ctx.textAlign = "center";
-    ctx.fillStyle = this.tiltLocked ? "#15803d" : "#0369a1";
-    ctx.fillText(this.tiltLocked ? `LOCK ${Math.round(this.tiltDeg)}°` : `TURN ${Math.round(this.tiltDeg)}°`, gx, gy + 13);
+    ctx.fillStyle = !this.okActive ? "#64748b" : (this.tiltLocked ? "#15803d" : "#0369a1");
+    const lbl = !this.okActive ? `TILT ${Math.round(this.tiltDeg)}°` : (this.tiltLocked ? `LOCK ${Math.round(this.tiltDeg)}°` : `${this.tiltDeg > 0 ? "TURN R" : "TURN L"} ${Math.round(this.tiltDeg)}°`);
+    ctx.fillText(lbl, gx, gy + 13);
+    ctx.restore();
+  }
+
+  _drawIntentPanels(ctx, w, h) {
+    const py = h - 62;
+    // (A) READING: what the iPad camera sees right now
+    ctx.save();
+    ctx.fillStyle = "rgba(255,255,255,0.92)";
+    ctx.strokeStyle = "rgba(15,23,42,0.18)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.roundRect(14, py, 330, 48, 10); ctx.fill(); ctx.stroke();
+    ctx.font = "800 10px ui-monospace, monospace";
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#64748b";
+    ctx.fillText("A. READING", 24, py + 15);
+    ctx.fillStyle = this.hasHand ? "#0f172a" : "#94a3b8";
+    const readTxt = this.hasHand ? (this.activeSign || "NEUTRAL") : "NO HAND (WASD ok)";
+    ctx.font = "800 12px ui-monospace, monospace";
+    ctx.fillText(readTxt.slice(0, 26), 102, py + 15);
+
+    // Live Y throttle mini-bar (BACK <- IDLE -> FWD)
+    ctx.font = "700 9.5px ui-monospace, monospace";
+    ctx.fillStyle = "#475569";
+    ctx.fillText("Y", 24, py + 36);
+    const bx = 38, bw = 130, bh = 8, by = py + 29;
+    ctx.fillStyle = "#e2e8f0";
+    ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 4); ctx.fill();
+    ctx.fillStyle = "#94a3b8";
+    ctx.fillRect(bx + bw * 0.5 - 1, by - 2, 2, bh + 4);
+    const mv = Math.max(-1, Math.min(1, this.rawMove || 0));
+    const fillW = Math.abs(mv) * bw * 0.5;
+    ctx.fillStyle = mv > 0.05 ? "#16a34a" : mv < -0.05 ? "#e11d48" : "#64748b";
+    ctx.beginPath();
+    ctx.roundRect(mv >= 0 ? bx + bw * 0.5 : bx + bw * 0.5 - fillW, by, Math.max(2, fillW), bh, 4);
+    ctx.fill();
+    ctx.fillStyle = "#475569";
+    ctx.fillText(`TILT ${Math.round(this.tiltDeg || 0)}°`, bx + bw + 12, py + 36);
+    ctx.fillText(this.okActive ? (this.tiltLocked ? "LOCK" : "STEER") : "IDLE", bx + bw + 92, py + 36);
+
+    // (B) ACTION: what the runner is actually doing right now
+    const ax = w - 364;
+    ctx.fillStyle = "rgba(255,255,255,0.92)";
+    ctx.strokeStyle = "rgba(15,23,42,0.18)";
+    ctx.beginPath(); ctx.roundRect(ax, py, 350, 48, 10); ctx.fill(); ctx.stroke();
+    ctx.font = "800 10px ui-monospace, monospace";
+    ctx.fillStyle = "#64748b";
+    ctx.fillText("B. ACTION", ax + 10, py + 15);
+    ctx.fillStyle = "#0f172a";
+    ctx.fillText(`SPD ${this.speed.toFixed(1)} · Y ${this.y.toFixed(1)}`, ax + 240, py + 15);
+
+    const chips = [
+      ["BRAKE", this.braking, "#e11d48"],
+      ["CROUCH", this.crouching, "#7e22ce"],
+      ["SPRINT", this.sprinting, "#0284c7"],
+      ["CRUISE", this.okActive && !this.braking && !this.sprinting && Math.abs(this.rawMove || 0) <= 0.05, "#16a34a"],
+      ["JUMP", this.y > 0.08 || this.jumpNow, "#d97706"],
+      ["TURN", Math.abs(this.turnInput || 0) > 0.05, "#0284c7"],
+      ["PULSE", this.pulseNow, "#16a34a"],
+      ["DASH", this.dashNow, "#9333ea"],
+    ];
+    let cx = ax + 10;
+    ctx.font = "800 9px ui-monospace, monospace";
+    for (const [label, on, col] of chips) {
+      const cw = label.length * 6.2 + 10;
+      ctx.fillStyle = on ? col : "#e2e8f0";
+      ctx.beginPath(); ctx.roundRect(cx, py + 24, cw, 16, 5); ctx.fill();
+      ctx.fillStyle = on ? "#ffffff" : "#64748b";
+      ctx.textAlign = "center";
+      ctx.fillText(label, cx + cw * 0.5, py + 35);
+      cx += cw + 4;
+    }
     ctx.restore();
   }
 
@@ -433,5 +515,6 @@ export class Locomotion3D {
     ctx.restore();
 
     this._drawTiltGauge(ctx, w, h);
+    this._drawIntentPanels(ctx, w, h);
   }
 }

@@ -10,7 +10,7 @@
   'use strict';
   const REPO = 'JadanPoll/Frontier.3DMotionSuperSmashBros2';
   const BRANCH = 'main';
-  const VERSION = '5.8.2';
+  const VERSION = '5.8.3';
   window.SMASH_VERSION = VERSION;
 
   const shaRe = /\/([a-f0-9]{40})\//i;
