@@ -89,12 +89,12 @@ export class Locomotion3D {
     this.dashNow = dash;
     this.jumpNow = jump;
 
-    // When OK_RING is held, wrist roll/tilt turns smoothly outside ±14° deadzone!
+    // Tilt-to-turn works with ANY hand pose (OK_RING, PEACE, neutral) outside ±14° deadzone, except FIST brake!
     let effTurn = turn;
-    if (okActive) {
-      const okTurn = okTiltToTurn(tiltDeg);
-      this.tiltLocked = okTurn === 0;
-      effTurn = okTurn;
+    if (hasHand && !brake) {
+      const tiltTurn = okTiltToTurn(tiltDeg);
+      this.tiltLocked = tiltTurn === 0;
+      if (Math.abs(tiltTurn) > 0) effTurn = tiltTurn;
     } else {
       this.tiltLocked = true;
     }
@@ -291,11 +291,12 @@ export class Locomotion3D {
 
   _drawTiltGauge(ctx, w, h) {
     if (!this.hasHand && !this.okActive) return;
-    const gx = w - 84, gy = 104, rad = 36;
+    const active = this.hasHand && !this.braking;
+    const gx = w - 74, gy = 108, rad = 34;
     ctx.save();
-    ctx.globalAlpha = this.okActive ? 1 : 0.62;
-    ctx.fillStyle = "rgba(255,255,255,0.90)";
-    ctx.strokeStyle = this.okActive ? "rgba(2,132,199,0.55)" : "rgba(15,23,42,0.18)";
+    ctx.globalAlpha = active ? 1 : 0.55;
+    ctx.fillStyle = "rgba(255,255,255,0.92)";
+    ctx.strokeStyle = active ? (this.tiltLocked ? "rgba(22,163,74,0.55)" : "rgba(2,132,199,0.65)") : "rgba(15,23,42,0.18)";
     ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.arc(gx, gy, rad + 10, Math.PI, 0); ctx.lineTo(gx + rad + 10, gy + 18); ctx.lineTo(gx - rad - 10, gy + 18); ctx.closePath();
     ctx.fill(); ctx.stroke();
@@ -303,48 +304,47 @@ export class Locomotion3D {
     // Deadzone stability lock arc (±14° around straight up)
     const up = -Math.PI / 2;
     const dzRad = (DEADZONE_DEG * Math.PI) / 180;
-    ctx.strokeStyle = this.okActive ? (this.tiltLocked ? "#16a34a" : "rgba(148,163,184,0.6)") : "rgba(148,163,184,0.45)";
+    ctx.strokeStyle = active && this.tiltLocked ? "#16a34a" : "rgba(148,163,184,0.5)";
     ctx.lineWidth = 6;
     ctx.beginPath(); ctx.arc(gx, gy, rad, up - dzRad, up + dzRad); ctx.stroke();
 
     // Active tilt needle
     const clamped = Math.max(-75, Math.min(75, this.tiltDeg));
     const na = up + (clamped * Math.PI) / 180;
-    ctx.strokeStyle = !this.okActive ? "#64748b" : (this.tiltLocked ? "#16a34a" : "#0284c7");
+    ctx.strokeStyle = !active ? "#64748b" : (this.tiltLocked ? "#16a34a" : "#0284c7");
     ctx.lineWidth = 3.5;
     ctx.lineCap = "round";
     ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(gx + Math.cos(na) * (rad - 2), gy + Math.sin(na) * (rad - 2)); ctx.stroke();
 
-    ctx.font = "700 9.5px ui-monospace, monospace";
+    ctx.font = "800 9.5px ui-monospace, monospace";
     ctx.textAlign = "center";
-    ctx.fillStyle = !this.okActive ? "#64748b" : (this.tiltLocked ? "#15803d" : "#0369a1");
-    const lbl = !this.okActive ? `TILT ${Math.round(this.tiltDeg)}°` : (this.tiltLocked ? `LOCK ${Math.round(this.tiltDeg)}°` : `${this.tiltDeg > 0 ? "TURN R" : "TURN L"} ${Math.round(this.tiltDeg)}°`);
+    ctx.fillStyle = !active ? "#64748b" : (this.tiltLocked ? "#15803d" : "#0369a1");
+    const lbl = !active ? "LOCKED" : (this.tiltLocked ? `LOCK ${Math.round(this.tiltDeg)}°` : `${this.tiltDeg > 0 ? "TURN R" : "TURN L"} ${Math.round(this.tiltDeg)}°`);
     ctx.fillText(lbl, gx, gy + 13);
     ctx.restore();
   }
 
   _drawIntentPanels(ctx, w, h) {
-    const py = h - 62;
-    // (A) READING: what the iPad camera sees right now
+    const py = h - 72; // clear bottom Safari/extension badges
+    // (A) READING: compact left card
     ctx.save();
     ctx.fillStyle = "rgba(255,255,255,0.92)";
     ctx.strokeStyle = "rgba(15,23,42,0.18)";
     ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.roundRect(14, py, 330, 48, 10); ctx.fill(); ctx.stroke();
-    ctx.font = "800 10px ui-monospace, monospace";
+    ctx.beginPath(); ctx.roundRect(14, py, 270, 50, 10); ctx.fill(); ctx.stroke();
+    ctx.font = "800 9.5px ui-monospace, monospace";
     ctx.textAlign = "left";
     ctx.fillStyle = "#64748b";
-    ctx.fillText("A. READING", 24, py + 15);
+    ctx.fillText("A. READ", 24, py + 15);
     ctx.fillStyle = this.hasHand ? "#0f172a" : "#94a3b8";
-    const readTxt = this.hasHand ? (this.activeSign || "NEUTRAL") : "NO HAND (WASD ok)";
-    ctx.font = "800 12px ui-monospace, monospace";
-    ctx.fillText(readTxt.slice(0, 26), 102, py + 15);
+    const readTxt = this.hasHand ? (this.activeSign || "NEUTRAL") : "NO HAND";
+    ctx.font = "800 11px ui-monospace, monospace";
+    ctx.fillText(readTxt.slice(0, 22), 78, py + 15);
 
-    // Live Y throttle mini-bar (BACK <- IDLE -> FWD)
-    ctx.font = "700 9.5px ui-monospace, monospace";
+    ctx.font = "700 9px ui-monospace, monospace";
     ctx.fillStyle = "#475569";
     ctx.fillText("Y", 24, py + 36);
-    const bx = 38, bw = 130, bh = 8, by = py + 29;
+    const bx = 36, bw = 96, bh = 8, by = py + 29;
     ctx.fillStyle = "#e2e8f0";
     ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 4); ctx.fill();
     ctx.fillStyle = "#94a3b8";
@@ -356,19 +356,21 @@ export class Locomotion3D {
     ctx.roundRect(mv >= 0 ? bx + bw * 0.5 : bx + bw * 0.5 - fillW, by, Math.max(2, fillW), bh, 4);
     ctx.fill();
     ctx.fillStyle = "#475569";
-    ctx.fillText(`TILT ${Math.round(this.tiltDeg || 0)}°`, bx + bw + 12, py + 36);
-    ctx.fillText(this.okActive ? (this.tiltLocked ? "LOCK" : "STEER") : "IDLE", bx + bw + 92, py + 36);
+    const tState = !this.hasHand || this.braking ? "OFF" : (this.tiltLocked ? "LOCK" : "TURN");
+    ctx.fillText(`TILT ${Math.round(this.tiltDeg || 0)}° · ${tState}`, bx + bw + 10, py + 36);
 
-    // (B) ACTION: what the runner is actually doing right now
-    const ax = w - 364;
+    // (B) ACTION: compact 2-row chip grid kept well inside right margin
+    const pw = 248;
+    const ax = w - pw - 52;
     ctx.fillStyle = "rgba(255,255,255,0.92)";
     ctx.strokeStyle = "rgba(15,23,42,0.18)";
-    ctx.beginPath(); ctx.roundRect(ax, py, 350, 48, 10); ctx.fill(); ctx.stroke();
-    ctx.font = "800 10px ui-monospace, monospace";
+    ctx.beginPath(); ctx.roundRect(ax, py - 10, pw, 60, 10); ctx.fill(); ctx.stroke();
+    ctx.font = "800 9.5px ui-monospace, monospace";
     ctx.fillStyle = "#64748b";
-    ctx.fillText("B. ACTION", ax + 10, py + 15);
+    ctx.fillText("B. ACTION", ax + 10, py + 4);
     ctx.fillStyle = "#0f172a";
-    ctx.fillText(`SPD ${this.speed.toFixed(1)} · Y ${this.y.toFixed(1)}`, ax + 240, py + 15);
+    ctx.textAlign = "right";
+    ctx.fillText(`SPD ${this.speed.toFixed(1)} · H ${this.y.toFixed(1)}`, ax + pw - 10, py + 4);
 
     const chips = [
       ["BRAKE", this.braking, "#e11d48"],
@@ -380,16 +382,18 @@ export class Locomotion3D {
       ["PULSE", this.pulseNow, "#16a34a"],
       ["DASH", this.dashNow, "#9333ea"],
     ];
-    let cx = ax + 10;
     ctx.font = "800 9px ui-monospace, monospace";
-    for (const [label, on, col] of chips) {
-      const cw = label.length * 6.2 + 10;
+    ctx.textAlign = "center";
+    const cw = 54;
+    for (let i = 0; i < chips.length; i++) {
+      const [label, on, col] = chips[i];
+      const colIdx = i % 4, rowIdx = Math.floor(i / 4);
+      const cx = ax + 10 + colIdx * (cw + 4);
+      const cy = py + 11 + rowIdx * 18;
       ctx.fillStyle = on ? col : "#e2e8f0";
-      ctx.beginPath(); ctx.roundRect(cx, py + 24, cw, 16, 5); ctx.fill();
+      ctx.beginPath(); ctx.roundRect(cx, cy, cw, 15, 5); ctx.fill();
       ctx.fillStyle = on ? "#ffffff" : "#64748b";
-      ctx.textAlign = "center";
-      ctx.fillText(label, cx + cw * 0.5, py + 35);
-      cx += cw + 4;
+      ctx.fillText(label, cx + cw * 0.5, cy + 10.5);
     }
     ctx.restore();
   }
@@ -449,7 +453,6 @@ export class Locomotion3D {
       if (it.kind === "pillar") {
         const pw = it.p.w * s;
         const ph = it.p.h * s;
-        // Grounded pillar shadow
         ctx.fillStyle = "rgba(15,23,42,0.14)";
         ctx.beginPath();
         ctx.ellipse(sx + pw * 0.16, sy + ph * 0.5, pw * 0.65, Math.max(4, pw * 0.18), 0, 0, Math.PI * 2);
@@ -497,21 +500,21 @@ export class Locomotion3D {
       ctx.restore();
     }
 
-    // Crisp light-mode HUD banner
+    // Compact centered HUD banner fitting cleanly between top-left & top-right corner pills
     ctx.save();
-    const bw = Math.min(w - 24, 700);
-    ctx.fillStyle = "rgba(255,255,255,0.90)";
+    const bw = Math.min(w - 380, 520);
+    ctx.fillStyle = "rgba(255,255,255,0.92)";
     ctx.strokeStyle = "rgba(15,23,42,0.18)";
     ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.roundRect(w * 0.5 - bw * 0.5, 14, bw, 44, 12); ctx.fill(); ctx.stroke();
-    ctx.font = "800 12px ui-monospace, monospace";
+    ctx.beginPath(); ctx.roundRect(w * 0.5 - bw * 0.5, 14, bw, 40, 12); ctx.fill(); ctx.stroke();
+    ctx.font = "800 11.5px ui-monospace, monospace";
     ctx.textAlign = "center";
     ctx.fillStyle = "#0f172a";
     const modeTag = this.braking ? "BRAKE" : this.crouching ? "CROUCH" : this.sprinting ? "SPRINT" : (this.y > 0.1 ? "AIR" : "RUN");
-    ctx.fillText(`SIGN: ${this.activeSign}  ·  ${modeTag}  ·  SPD ${this.speed.toFixed(1)}  ·  BEACONS: ${this.score}`, w * 0.5, 33);
-    ctx.font = "600 10px ui-monospace, monospace";
+    ctx.fillText(`${this.activeSign} · ${modeTag} · SPD ${this.speed.toFixed(1)} · ★ ${this.score}`, w * 0.5, 31);
+    ctx.font = "600 9.5px ui-monospace, monospace";
     ctx.fillStyle = "#475569";
-    ctx.fillText("👌 OK+TILT (±14° lock) = Turn & Cruise · 👆 L = Jump · ✌️ = Sprint · 👊 = Brake · 🤚 = Crouch · 🤘/🤙 = Dash", w * 0.5, 49);
+    ctx.fillText("TILT(±14°)=Turn · 👌=Cruise · ✌️=Sprint · 👆=Jump · 👊=Brake", w * 0.5, 45);
     ctx.restore();
 
     this._drawTiltGauge(ctx, w, h);
