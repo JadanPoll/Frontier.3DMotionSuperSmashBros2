@@ -105,9 +105,9 @@ export class MotionEvaluator {
       z: new EdgeLatch("box_z", { mode: "tap", cooldownMs: 260 }),
       shield: new EdgeLatch("box_shield", { mode: "hold", cooldownMs: 90 }),
       roll: new EdgeLatch("box_roll", { mode: "tap", cooldownMs: 210 }),
-      roll_f: new EdgeLatch("box_roll_f", { mode: "tap", cooldownMs: 480 }),
-      roll_b: new EdgeLatch("box_roll_b", { mode: "tap", cooldownMs: 480 }),
-      jump: new EdgeLatch("box_jump", { mode: "tap", cooldownMs: 220 }),
+      roll_f: new EdgeLatch("box_roll_f", { mode: "tap", cooldownMs: 260 }),
+      roll_b: new EdgeLatch("box_roll_b", { mode: "tap", cooldownMs: 260 }),
+      jump: new EdgeLatch("box_jump", { mode: "tap", cooldownMs: 240 }),
       walk: new EdgeLatch("box_walk", { mode: "tap", cooldownMs: 95 }),
       smash: new EdgeLatch("box_smash", { mode: "tap", cooldownMs: 340 }),
     };
@@ -361,11 +361,10 @@ export class MotionEvaluator {
 
     const topRaw = this._computeCompass(lmIso, h3);
     const f4 = [8, 12, 16, 20];
-    let extSum = 0;
-    for (const i of f4) {
-      extSum += Math.hypot(lmIso[i].x - w.x, lmIso[i].y - w.y, (lmIso[i].z || 0) - (w.z || 0));
-    }
-    const extRaw = (extSum * 0.25) / sc;
+    const fingerExts = f4.map((i) => Math.hypot(lmIso[i].x - w.x, lmIso[i].y - w.y, (lmIso[i].z || 0) - (w.z || 0)) / sc);
+    const idxExtRaw = fingerExts[0];
+    const otherExtRaw = (fingerExts[1] + fingerExts[2] + fingerExts[3]) / 3;
+    const extRaw = (fingerExts[0] + fingerExts[1] + fingerExts[2] + fingerExts[3]) * 0.25;
 
     // 3D thumb abduction angle: angle between palm axis [0->9] and thumb ray [2->4].
     // Finger-length-invariant! Flat SNAKE paddle (~10-28°) stays SNAKE even when EXT=2.1 & JAW=0.94!
@@ -379,17 +378,22 @@ export class MotionEvaluator {
     // EMA smoothing cuts real iPad MediaPipe jitter down ~3x with minimal lag!
     const alpha = 0.35;
     if (!this.boxSmooth) {
-      this.boxSmooth = { jaw: jawRaw, top: topRaw, ext: extRaw, tAng: tAngRaw };
+      this.boxSmooth = { jaw: jawRaw, top: topRaw, ext: extRaw, tAng: tAngRaw, idxExt: idxExtRaw, otherExt: otherExtRaw };
     } else {
       this.boxSmooth.jaw += alpha * (jawRaw - this.boxSmooth.jaw);
       this.boxSmooth.top += alpha * (topRaw - this.boxSmooth.top);
       this.boxSmooth.ext += alpha * (extRaw - this.boxSmooth.ext);
       this.boxSmooth.tAng += alpha * (tAngRaw - this.boxSmooth.tAng);
+      this.boxSmooth.idxExt = (this.boxSmooth.idxExt ?? idxExtRaw) + alpha * (idxExtRaw - (this.boxSmooth.idxExt ?? idxExtRaw));
+      this.boxSmooth.otherExt = (this.boxSmooth.otherExt ?? otherExtRaw) + alpha * (otherExtRaw - (this.boxSmooth.otherExt ?? otherExtRaw));
     }
     const jawGap = this.boxSmooth.jaw;
     const topSpread = this.boxSmooth.top;
     const ext = this.boxSmooth.ext;
     const tAng = this.boxSmooth.tAng;
+    const idxExt = this.boxSmooth.idxExt;
+    const otherExt = this.boxSmooth.otherExt;
+    const idxLead = idxExt - otherExt;
 
     // Wrist -> middle MCP mirrored angle for FIST rotational flick (Roll Forward / Backward)
     const ang = Math.atan2(lmIso[9].y - w.y, -(lmIso[9].x - w.x));
@@ -405,36 +409,42 @@ export class MotionEvaluator {
 
     const vx = this.boxState.prevX === null ? 0 : -(wRaw.x - this.boxState.prevX);
     this.boxState.prevX = wRaw.x;
-    const lift = this.boxState.prevY === null ? 0 : this.boxState.prevY - wRaw.y;
     this.boxState.prevY = wRaw.y;
 
     // Real-data calibrated shape classification:
+    //   JUMP:  L-shape (thumb swung out + index extended, middle/ring/pinky curled — photo-3!)
+    //          Checked BEFORE FIST because avg EXT (~1.27) sits inside fistStay (< 1.38).
     //   FIST:  ext < 1.24 (most rotation-stable invariant!)
     //   FISH:  jaw < 0.30, ext >= 1.24
     //   TEETH: thumb genuinely swung OUT (tAng >= 34°) AND tips separated (jaw >= 0.72)
     //   SNAKE: extended paddle with thumb tucked parallel to palm (tAng < 36°), even at EXT=2.1!
-    //   STAR:  wide open 5-finger palm (full tier only -> JUMP!)
+    //   STAR:  wide open 5-finger palm (reserved for future move!)
     const prevShape = this.boxState.shape;
+    const jumpEnter = tier === "full" && idxExt >= 1.50 && otherExt <= 1.35 && idxLead >= 0.35 && tAng >= 32 && jawGap >= 0.70;
+    const jumpStay = tier === "full" && prevShape === "JUMP" && idxExt >= 1.38 && otherExt <= 1.45 && idxLead >= 0.25 && tAng >= 24 && jawGap >= 0.58;
+    const isJumpL = jumpEnter || jumpStay;
+
     const fistEnter = ext < 1.24;
     const fistStay = prevShape === "FIST" && ext < 1.38;
-    const isFist = fistEnter || fistStay;
+    const isFist = !isJumpL && (fistEnter || fistStay);
 
     const starEnter = tier === "full" && ext >= 1.68 && topSpread >= 0.50 && jawGap >= 1.05;
     const starStay = tier === "full" && prevShape === "STARFISH" && ext >= 1.56 && topSpread >= 0.44 && jawGap >= 0.92;
-    const isStar = !isFist && (starEnter || starStay);
+    const isStar = !isJumpL && !isFist && (starEnter || starStay);
 
     const fishEnter = jawGap < 0.30 && topSpread < 0.48;
     const fishStay = prevShape === "FISH" && jawGap < 0.40 && topSpread < 0.54;
-    const isFish = !isFist && !isStar && (fishEnter || fishStay);
+    const isFish = !isJumpL && !isFist && !isStar && (fishEnter || fishStay);
 
     // Thumb abduction angle kills the flat-extended-SNAKE -> false-TEETH bug (photo-2/photo-4)!
     const teethEnter = tAng >= 34 && jawGap >= 0.72;
     const teethStay = prevShape === "TEETH" && tAng >= 27 && jawGap >= 0.64;
-    const isTeeth = !isFist && !isStar && !isFish && (teethEnter || teethStay);
+    const isTeeth = !isJumpL && !isFist && !isStar && !isFish && (teethEnter || teethStay);
 
-    const isSnakeRaw = !isFist && !isStar && !isFish && !isTeeth && tAng < 36 && topSpread < 0.42;
+    const isSnakeRaw = !isJumpL && !isFist && !isStar && !isFish && !isTeeth && tAng < 36 && topSpread < 0.42;
 
-    const rawShape = isFist ? "FIST"
+    const rawShape = isJumpL ? "JUMP"
+      : isFist ? "FIST"
       : isStar ? "STARFISH"
       : isFish ? "FISH"
       : isTeeth ? "TEETH"
@@ -512,27 +522,42 @@ export class MotionEvaluator {
     }
     const groundTapSuppress = tier === "full" && (now - (this.boxState.lastGroundTapAt ?? -Infinity)) < 260;
 
-    // A quick upward lift of an open hand jumps. STARFISH remains a shape, not the jump button.
-    const jumpFlick = tier === "full" && lift > 0.045 && ext >= 1.28 && !groundTapSuppress;
-    const stJ = this.boxLatches.jump.update(jumpFlick, !jumpFlick, now);
-    if (stJ === "fire") {
-      this.boxState.lastMove = "JUMP ↑";
-      out.moves.push({ id: "jump", src: "box:HAND_LIFT", latencyMs: Math.round(ms + 14) });
+    // Full tier: L-shape (thumb swung out + index up, middle/ring/pinky curled — photo-3) -> JUMP!
+    if (activeShape === "JUMP" && !groundTapSuppress) {
+      const stJ = this.boxLatches.jump.update(true, false, now);
+      if (stJ === "fire") {
+        this.boxState.lastMove = "JUMP ↑";
+        out.moves.push({ id: "jump", src: "box:L_JUMP", latencyMs: Math.round(ms + 18) });
+      }
+      this.boxLatches.a.update(false, true, now);
+      this.boxLatches.z.update(false, true, now);
+      this.boxLatches.b.update(false, true, now);
+      this.boxLatches.smash.update(false, true, now);
       return;
+    } else {
+      this.boxLatches.jump.update(false, true, now);
     }
 
-    // Short global lockout suppresses the wrist's return flick from retriggering a roll.
-    // It affects rolls only; other moves remain available while the roll animates.
+    // Standard + Full tier: FIST Rotational Flick -> Roll Forward / Roll Backward
+    // Opposite-direction rebound debounce (360ms) blocks return-twist double-rolls while letting same-direction rolls chain fast!
     if (activeShape === "FIST") {
       if (tier !== "compact") {
-        // Wrist translation is measured in mirrored screen coordinates for both hands.
-        // A right-hand flick left therefore moves P2 left as well.
+        const lastDir = this.boxState.lastRollDir ?? 0;
         const sinceRoll = now - (this.boxState.lastRollAt ?? -Infinity);
-        if (sinceRoll >= 480 && Math.abs(vx) > 0.025) {
-          const mv = vx > 0 ? "roll_f" : "roll_b";
+        const allowF = !(lastDir === -1 && sinceRoll < 360);
+        const allowB = !(lastDir === 1 && sinceRoll < 360);
+        const stRF = this.boxLatches.roll_f.update(dAng > 0.20 && allowF, Math.abs(dAng) < 0.08, now);
+        const stRB = this.boxLatches.roll_b.update(dAng < -0.20 && allowB, Math.abs(dAng) < 0.08, now);
+        if (stRF === "fire") {
+          this.boxState.lastRollDir = 1;
           this.boxState.lastRollAt = now;
-          this.boxState.lastMove = MOVES[mv].name;
-          out.moves.push({ id: mv, src: `box:FIST_FLICK_${vx > 0 ? "RIGHT" : "LEFT"}`, latencyMs: Math.round(ms + 22) });
+          this.boxState.lastMove = "ROLL →";
+          out.moves.push({ id: "roll_f", src: "box:FIST_ROLL_F", latencyMs: Math.round(ms + 20) });
+        } else if (stRB === "fire") {
+          this.boxState.lastRollDir = -1;
+          this.boxState.lastRollAt = now;
+          this.boxState.lastMove = "ROLL ←";
+          out.moves.push({ id: "roll_b", src: "box:FIST_ROLL_B", latencyMs: Math.round(ms + 20) });
         }
       }
       // Closed FIST blocks all accidental SNAKE/FISH/TEETH fires!
@@ -540,11 +565,10 @@ export class MotionEvaluator {
       this.boxLatches.z.update(false, true, now);
       this.boxLatches.b.update(false, true, now);
       this.boxLatches.smash.update(false, true, now);
-      this.boxLatches.jump.update(false, true, now);
       return;
     }
 
-    // STARFISH is left free for another move.
+    // STARFISH is left free / reserved for a future move.
     if (activeShape === "STARFISH") {
       return;
     }

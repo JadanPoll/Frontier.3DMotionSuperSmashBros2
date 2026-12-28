@@ -174,9 +174,9 @@ export function drawBoxingHud(ctx, boxState, tier = "standard") {
   ctx.font = "700 10px ui-monospace, monospace"; ctx.textAlign = "center";
   ctx.fillStyle = "rgba(148,163,184,0.72)";
   const hint = tier === "full"
-    ? "✋ QUICK LIFT = JUMP  ·  👊 FIST WRIST TWIST = ROLL  ·  STARFISH reserved  ·  GROUND: FLAT → / VERT ←"
+    ? "👊 FIST twist ←/→ = ROLL  ·  👆 L-SHAPE = JUMP  ·  ★ STARFISH reserved  ·  GROUND: FLAT → / VERT ←"
     : tier === "standard"
-    ? "👊 FIST wrist twist = ROLL  ·  🐍 SNAKE = A  ·  🐟 FISH = GRAB  ·  🦷 TEETH = B"
+    ? "👊 FIST twist ←/→ = ROLL  ·  🐍 SNAKE = A  ·  🐟 FISH = GRAB  ·  🦷 TEETH = B"
     : "COMPACT TIER (max stability):  👊 FIST · 🐍 SNAKE · 🐟 FISH · 🦷 TEETH";
   ctx.fillText(hint, 540, FLOOR_Y - 12);
 
@@ -186,7 +186,7 @@ export function drawBoxingHud(ctx, boxState, tier = "standard") {
     { id: "SNAKE",    lbl: "🐍 SNAKE · A", col: "#4ade80" },
     { id: "FISH",     lbl: "🐟 FISH · Z",  col: "#2dd4bf" },
     { id: "TEETH",    lbl: "🦷 TEETH · B", col: "#c084fc" },
-    ...(tier === "full" ? [{ id: "STARFISH", lbl: "✋ OPEN", col: "#fde047" }] : []),
+    ...(tier === "full" ? [{ id: "JUMP", lbl: "👆 JUMP", col: "#fde047" }] : []),
   ];
   const pw = pills.length === 5 ? 92 : 114;
   const gap = 8;

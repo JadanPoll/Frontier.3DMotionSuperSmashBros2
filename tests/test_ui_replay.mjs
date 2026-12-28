@@ -333,7 +333,7 @@ test("FIST rotational flick fires roll_f (forward) and roll_b (backward)", () =>
   assert.ok(fired.includes("roll_b"), `Expected roll_b in [${fired}]`);
 });
 
-test("Full tier STARFISH open palm fires JUMP", () => {
+test("Full tier STARFISH open palm is reserved and does not fire JUMP", () => {
   const ev = new MotionEvaluator();
   const fired = [];
   const lm = buildArticulatedHand({ ...NAMED_POSES.spread, wx: 0.50, wy: 0.48 });
@@ -342,7 +342,34 @@ test("Full tier STARFISH open palm fires JUMP", () => {
     for (const m of r.moves) fired.push(m.id);
   }
   assert.equal(ev.boxState.shape, "STARFISH");
-  assert.ok(fired.includes("jump"), `Expected jump from STARFISH in [${fired}]`);
+  assert.ok(!fired.includes("jump"), `STARFISH should be reserved, got [${fired}]`);
+});
+
+test("Full tier L-shape (thumb + index out, middle/ring/pinky curled) fires JUMP and escapes FIST", () => {
+  const ev = new MotionEvaluator();
+  // Start in closed FIST so fistStay hysteresis (< 1.38) is active!
+  const fist = buildArticulatedHand({ ...NAMED_POSES.fist, wx: 0.50, wy: 0.48 });
+  for (let i = 0; i < 5; i++) {
+    ev.evaluateHands([fist], { appMode: "boxing", coordMode: "compass", tier: "full", aspect: 1, now: i * 20 });
+  }
+  assert.equal(ev.boxState.shape, "FIST");
+  // Now hold the photo-3 L-shape pose: index straight, middle/ring/pinky curled, thumb swung out
+  const fired = [];
+  const lShape = buildArticulatedHand({
+    curls: [0.02, 0.92, 0.95, 0.95],
+    splay: 0.25,
+    thumbAbduct: 0.95,
+    thumbCurl: 0.05,
+    rot: 0.25,
+    wx: 0.50,
+    wy: 0.48,
+  });
+  for (let i = 0; i < 12; i++) {
+    const r = ev.evaluateHands([lShape], { appMode: "boxing", coordMode: "compass", tier: "full", aspect: 0.75, now: 100 + i * 20 });
+    for (const m of r.moves) fired.push(m.id);
+  }
+  assert.equal(ev.boxState.shape, "JUMP", `Expected JUMP shape, got ${ev.boxState.shape} (ext=${ev.boxState.ext.toFixed(2)} jaw=${ev.boxState.jawGap.toFixed(2)} tAng=${ev.boxState.tAng.toFixed(1)})`);
+  assert.ok(fired.includes("jump"), `Expected jump from L-shape in [${fired}]`);
 });
 
 test("Flat extended SNAKE paddle (thumb parallel, high JAW/EXT like photo-2) stays SNAKE, never TEETH", () => {

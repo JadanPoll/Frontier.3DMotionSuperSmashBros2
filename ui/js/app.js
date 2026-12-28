@@ -119,9 +119,12 @@ function queueAttackIntent(side, resolve, minimumDelayMs = 0) {
 function attackBox(intent) {
   const f = intent.side === "p1" ? state.p : state.c;
   const dir = intent.side === "p1" ? 1 : -1;
-  const reach = intent.move?.id === "fsmash" ? 100 : 78;
+  const id = intent.move?.id;
+  const reach = id === "fsmash" ? 100 : 78;
+  const y1 = id === "upper" || id === "utilt" ? f.y - 128 : id === "dtilt" || id === "downb" ? f.y - 68 : f.y - 100;
+  const y2 = id === "upper" || id === "utilt" ? f.y - 52 : id === "dtilt" || id === "downb" ? f.y - 8 : f.y - 38;
   return { x1: dir > 0 ? f.x + 12 : f.x - reach,
-    x2: dir > 0 ? f.x + reach : f.x - 12, y1: f.y - 100, y2: f.y - 38 };
+    x2: dir > 0 ? f.x + reach : f.x - 12, y1, y2 };
 }
 function overlaps(a, b) {
   return a.x1 < b.x2 && a.x2 > b.x1 && a.y1 < b.y2 && a.y2 > b.y1;
@@ -157,7 +160,7 @@ function tickAttacks(now) {
 // Movement directions are screen coordinates after the gesture mapping step.
 function applyMovement(fighter, move) {
   if (move.shield) { fighter.shield = 42; sfx.play("shield"); return true; }
-  if (move.rollDir) { fighter.vx = move.rollDir * 22; sfx.play("shield"); return true; }
+  if (move.rollDir) { fighter.vx = move.rollDir * 19; sfx.play("shield"); return true; }
   if (move.jump) {
     if (fighter.y >= FLOOR_Y - 4) { fighter.vy = -15; spawnSparks(fighter.x, FLOOR_Y - 4, "#fde047", 10); }
     sfx.play("seal"); return true;
@@ -191,6 +194,8 @@ function applyAttackHit(side, move, lat, customCallout, customColor) {
     combo++; $("comboHud").textContent = combo;
     clearTimeout(comboTimer);
     comboTimer = setTimeout(() => { combo = 0; $("comboHud").textContent = 0; }, 1600);
+  } else {
+    combo = 0; $("comboHud").textContent = 0; clearTimeout(comboTimer);
   }
   target.hit = 18; target.pct += move.dmg; target.vx = direction * move.kb;
   $(side === "p1" ? "cPct" : "pPct").textContent = `${target.pct}%`;
@@ -221,7 +226,7 @@ function triggerMove(id, src = "tap", latencyOverride = null, customCallout = nu
   }
   if (m.proj) {
     sfx.play("fire");
-    state.projs.push({ x: state.p.x + 48, y: state.p.y - 72, vx: 15, col: m.color, dmg: m.dmg, kb: m.kb, glyph: m.proj });
+    state.projs.push({ x: state.p.x + 48, y: state.p.y - 72, vx: 15, col: m.color, dmg: m.dmg, kb: m.kb, glyph: m.proj, side: "p1" });
     callout(customCallout || m.name, customColor || m.color, 60);
     return;
   }
@@ -535,7 +540,7 @@ function renderStage(now) {
 }
 
 function stepPhysics() {
-  state.p.x = Math.max(160, Math.min(540, state.p.x + state.p.vx)); state.p.vx *= state.p.pose === "roll_f" || state.p.pose === "roll_b" ? 0.91 : 0.78;
+  state.p.x = Math.max(160, Math.min(540, state.p.x + state.p.vx)); state.p.vx *= state.p.pose === "roll_f" || state.p.pose === "roll_b" ? 0.86 : 0.78;
   // Vertical jump / uppercut / downb gravity (P1)
   if (state.p.y < FLOOR_Y || state.p.vy < 0) {
     state.p.vy += 0.92;
@@ -552,7 +557,7 @@ function stepPhysics() {
   if (state.p.hit > 0) state.p.hit--;
 
   // P2 / CPU physics + gravity
-  state.c.x = Math.max(520, Math.min(930, state.c.x + state.c.vx)); state.c.vx *= state.c.pose === "roll_f" || state.c.pose === "roll_b" ? 0.91 : 0.78;
+  state.c.x = Math.max(520, Math.min(930, state.c.x + state.c.vx)); state.c.vx *= state.c.pose === "roll_f" || state.c.pose === "roll_b" ? 0.86 : 0.78;
   if (state.c.y < FLOOR_Y || state.c.vy < 0) {
     state.c.vy += 0.92;
     state.c.y += state.c.vy;
@@ -571,9 +576,21 @@ function stepPhysics() {
   state.projs = state.projs.filter((pr) => {
     pr.x += pr.vx;
     const target = pr.side === "p2" ? state.p : state.c;
+    const dir = pr.vx < 0 ? -1 : 1;
     if (Math.abs(pr.x - target.x) < 42 && Math.abs(pr.y - (target.y - 72)) < 70) {
+      if (target.dodge > 0) return true;
+      if (target.shield > 0) {
+        sfx.play("shield");
+        target.pct += Math.max(1, Math.round(pr.dmg * 0.2));
+        target.vx = dir * pr.kb * 0.35;
+        $(pr.side === "p2" ? "pPct" : "cPct").textContent = `${target.pct}%`;
+        spawnSparks(target.x - dir * 16, target.y - 68, "#38bdf8", 10);
+        callout("BLOCKED!", "#38bdf8", 28);
+        return false;
+      }
       sfx.play("hit"); hitstop = 5; shake = 12;
-      target.hit = 20; target.pct += pr.dmg; target.vx = pr.kb * (pr.vx < 0 ? -1 : 1);
+      if (pr.side === "p2") { combo = 0; $("comboHud").textContent = 0; clearTimeout(comboTimer); }
+      target.hit = 20; target.pct += pr.dmg; target.vx = pr.kb * dir;
       $(pr.side === "p2" ? "pPct" : "cPct").textContent = `${target.pct}%`;
       spawnSparks(target.x, target.y - 68, pr.col, 24);
       return false;
