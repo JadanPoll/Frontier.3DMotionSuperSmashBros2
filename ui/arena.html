@@ -191,7 +191,7 @@
       <select id="tierSel">
         <option value="compact">Compact (FIST / SNAKE / FISH / TEETH — max stability)</option>
         <option value="standard">Standard (+ FIST Flick Roll →/←)</option>
-        <option value="full" selected>Full (+ Piano-Tap Walk/Dash + Starfish Jump)</option>
+        <option value="full" selected>Full (+ Piano-Tap Walk/Dash + Hand Lift Jump)</option>
       </select>
     </label>
     <label>3D Pinch Tightness <span id="pinchVal" class="mono">0.26 palm</span>
@@ -224,6 +224,10 @@
     <label style="flex-direction:row; justify-content:space-between; align-items:center;">
       <span>Stick wireframe instead of articulated hand</span>
       <input id="wireToggle" type="checkbox" />
+    </label>
+    <label style="flex-direction:row; justify-content:space-between; align-items:center;">
+      <span>Combat view (moves and hitboxes)</span>
+      <input id="combatDebugToggle" type="checkbox" />
     </label>
     <hr style="border:none; border-top:1px solid var(--line); width:100%;" />
     <button id="exportDataBtn" class="btn">📦 Export Real Dataset (JSON)</button>

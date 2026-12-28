@@ -30,7 +30,12 @@ const evaluatorP2 = new MotionEvaluator();
 evaluatorP2.restCenter.x = 0.28; // right side of mirrored selfie preview
 const replay = new VirtualHandPlayer();
 // Allow separate hand classifiers several camera frames to report a mirrored attack.
-const ATTACK_CLASH_WINDOW_MS = 120;
+const COMBAT_TIMING = {
+  jab: [60, 120], ftilt: [85, 130], utilt: [85, 130], dtilt: [80, 130],
+  grab: [90, 120], fsmash: [130, 140], upper: [90, 150],
+  nspec: [100, 130], sideb: [110, 150], downb: [110, 150], chidori: [130, 150],
+};
+const combatDebug = { p1: "—", p2: "—", outcome: "—" };
 const pendingAttackIntents = new Set();
 
 let appMode = "boxing";
@@ -91,35 +96,55 @@ function spawnSparks(x, y, col, count = 16) {
   }
 }
 
+// Resolve both attacks from the same snapshot so neither player wins by update order.
 function queueAttackIntent(side, resolve, minimumDelayMs = 0) {
-  const now = performance.now();
-  const canClash = appMode === "boxing" && !!liveP1Hand && !!liveP2Hand;
-  if (!canClash) {
-    if (minimumDelayMs > 0) setTimeout(resolve, minimumDelayMs);
-    else resolve();
+  if (!(appMode === "boxing" && liveP1Hand && liveP2Hand)) {
+    if (minimumDelayMs > 0) setTimeout(resolve, minimumDelayMs); else resolve();
     return true;
   }
-  const opposing = [...pendingAttackIntents].filter((intent) =>
-    intent.side !== side && now - intent.startedAt <= ATTACK_CLASH_WINDOW_MS
-  );
-  if (opposing.length) {
-    for (const intent of opposing) {
-      clearTimeout(intent.timer);
-      pendingAttackIntents.delete(intent);
-    }
-    sfx.play("shield");
-    spawnSparks((state.p.x + state.c.x) * 0.5, FLOOR_Y - 66, "#fef08a", 20);
-    callout("CLASH!", "#fef08a", 32);
-    return false;
-  }
-
-  const intent = { side, startedAt: now, timer: null };
+  const fighter = side === "p1" ? state.p : state.c;
+  const move = MOVES[fighter.pose];
+  const now = performance.now();
+  const [startup, active] = COMBAT_TIMING[move?.id] || [90, 130];
+  for (const old of pendingAttackIntents) if (old.side === side) pendingAttackIntents.delete(old);
+  const intent = { side, resolve, move, start: now + startup,
+    end: now + startup + active, done: false };
   pendingAttackIntents.add(intent);
-  intent.timer = setTimeout(() => {
-    pendingAttackIntents.delete(intent);
-    resolve();
-  }, Math.max(ATTACK_CLASH_WINDOW_MS, minimumDelayMs));
   return true;
+}
+
+function attackBox(intent) {
+  const f = intent.side === "p1" ? state.p : state.c;
+  const dir = intent.side === "p1" ? 1 : -1;
+  const reach = intent.move?.id === "fsmash" ? 100 : 78;
+  return { x1: dir > 0 ? f.x + 12 : f.x - reach,
+    x2: dir > 0 ? f.x + reach : f.x - 12, y1: f.y - 100, y2: f.y - 38 };
+}
+function overlaps(a, b) {
+  return a.x1 < b.x2 && a.x2 > b.x1 && a.y1 < b.y2 && a.y2 > b.y1;
+}
+function tickAttacks(now) {
+  const active = [...pendingAttackIntents].filter(i => !i.done && now >= i.start && now <= i.end);
+  const p = active.find(i => i.side === "p1"), c = active.find(i => i.side === "p2");
+  if (p && c && overlaps(attackBox(p), attackBox(c))) {
+    p.done = c.done = true;
+    combatDebug.outcome = "CLASH";
+    sfx.play("shield");
+    spawnSparks((state.p.x + state.c.x) / 2, (state.p.y + state.c.y) / 2 - 70, "#fef08a", 20);
+    callout("CLASH!", "#fef08a", 32);
+  }
+  // Gather contacts before applying damage so simultaneous hits can trade.
+  const contacts = active.filter(i => !i.done && overlaps(attackBox(i), (() => {
+    const target = i.side === "p1" ? state.c : state.p;
+    return { x1: target.x - 24, x2: target.x + 24, y1: target.y - 115, y2: target.y };
+  })()));
+  if (contacts.length) combatDebug.outcome = contacts.length > 1 ? "TRADE" : `${contacts[0].side.toUpperCase()} HIT`;
+  for (const i of contacts) { i.done = true; i.resolve(); }
+  if (contacts.length === 1) {
+    for (const other of pendingAttackIntents)
+      if (other.side !== contacts[0].side) other.done = true;
+  }
+  for (const i of pendingAttackIntents) if (i.done || now > i.end) pendingAttackIntents.delete(i);
 }
 
 function triggerMove(id, src = "tap", latencyOverride = null, customCallout = null, customColor = null) {
@@ -172,19 +197,26 @@ function triggerMove(id, src = "tap", latencyOverride = null, customCallout = nu
     state.p.vx = 18;
   }
   if (m.proj) {
-    queueAttackIntent("p1", () => {
-      sfx.play("fire");
+    sfx.play("fire");
       state.projs.push({ x: state.p.x + 48, y: state.p.y - 72, vx: 15, col: m.color, dmg: m.dmg, kb: m.kb, glyph: m.proj });
       callout(customCallout || m.name, customColor || m.color, 60);
-    });
     return;
   }
   const delay = Math.min(260, Math.round(lat));
   queueAttackIntent("p1", () => {
-    if (lat >= botMs) {
+    if (!liveP2Hand && lat >= botMs) {
       state.c.dodge = 20;
       state.c.vx = 5;
       callout(`DODGED (${Math.round(lat)}ms)`, "#ef4444", 50);
+      return;
+    }
+    if (state.c.dodge > 0) return;
+    if (state.c.shield > 0) {
+      sfx.play("shield");
+      state.c.pct += Math.max(1, Math.round(m.dmg * 0.2));
+      state.c.vx = m.kb * 0.35;
+      $("cPct").textContent = `${state.c.pct}%`;
+      callout("BLOCKED!", "#38bdf8", 28);
       return;
     }
     sfx.play("hit");
@@ -208,6 +240,7 @@ function applyEvalResult(res) {
   if (res.sealChanged) sfx.play("seal");
   for (const hb of res.heldBlocks) telemetry.heldBlock(appMode, hb);
   for (const mv of res.moves) {
+    combatDebug.p1 = `${mv.src} → ${mv.id}`;
     triggerMove(mv.id, mv.src, mv.latencyMs, mv.callout, mv.color);
   }
 }
@@ -223,6 +256,11 @@ function triggerP2Move(id) {
   if (m.jump) { if (state.c.y >= FLOOR_Y - 4) state.c.vy = -15; sfx.play("seal"); return; }
   if (m.walkDir) { state.c.vx = m.walkDir * 12; state.c.timer = 14; return; }
   if (m.dashDir) { state.c.vx = m.dashDir * 22; spawnSparks(state.c.x, FLOOR_Y - 6, "#fde047", 8); return; }
+  if (m.proj) {
+    sfx.play("fire");
+    state.projs.push({ x: state.c.x - 48, y: state.c.y - 72, vx: -15, col: m.color, dmg: m.dmg, kb: m.kb, glyph: m.proj, side: "p2" });
+    return;
+  }
   if (m.dashHit) state.c.vx = -18;
   if (m.id === "upper" && state.c.y >= FLOOR_Y - 6) state.c.vy = -13;
   if (m.id === "downb" && state.c.y < FLOOR_Y - 6) state.c.vy = 16;
@@ -261,6 +299,7 @@ function applyEvalResultP2(res) {
     else if (mv.src === "box:SNAKE_LEFT") id = "ftilt";
     else if (mv.src === "box:TEETH_RIGHT") id = "nspec";
     else if (mv.src === "box:TEETH_LEFT") id = "sideb";
+    combatDebug.p2 = `${mv.src} → ${id}`;
     triggerP2Move(id);
   }
 }
@@ -487,6 +526,25 @@ function renderStage(now) {
   }
   drawDummy(ctx, state.c.x, state.c.y, state.c.color, state.c, -1, now);
 
+  if ($("combatDebugToggle")?.checked) {
+    ctx.save(); ctx.lineWidth = 2; ctx.font = "bold 13px monospace";
+    for (const [side, f] of [["p1", state.p], ["p2", state.c]]) {
+      ctx.strokeStyle = side === "p1" ? "#38bdf8" : "#fb7185";
+      ctx.strokeRect(f.x - 24, f.y - 115, 48, 115);
+    }
+    for (const i of pendingAttackIntents) {
+      if (now >= i.start && now <= i.end) {
+        const b = attackBox(i); ctx.strokeStyle = "#facc15";
+        ctx.strokeRect(b.x1, b.y1, b.x2 - b.x1, b.y2 - b.y1);
+      }
+    }
+    ctx.fillStyle = "#fff"; ctx.textAlign = "left";
+    ctx.fillText(`P1 ${combatDebug.p1}`, 160, 190);
+    ctx.fillText(`P2 ${combatDebug.p2}`, 160, 208);
+    ctx.fillText(`Combat: ${combatDebug.outcome}`, 160, 226);
+    ctx.restore();
+  }
+
   // Projectiles
   for (const pr of state.projs) {
     ctx.font = "44px system-ui"; ctx.textAlign = "center";
@@ -542,14 +600,15 @@ function stepPhysics() {
 
   state.projs = state.projs.filter((pr) => {
     pr.x += pr.vx;
-    if (Math.abs(pr.x - state.c.x) < 42) {
+    const target = pr.side === "p2" ? state.p : state.c;
+    if (Math.abs(pr.x - target.x) < 42 && Math.abs(pr.y - (target.y - 72)) < 70) {
       sfx.play("hit"); hitstop = 5; shake = 12;
-      state.c.hit = 20; state.c.pct += pr.dmg; state.c.vx = pr.kb;
-      $("cPct").textContent = `${state.c.pct}%`;
-      spawnSparks(state.c.x, state.c.y - 68, pr.col, 24);
+      target.hit = 20; target.pct += pr.dmg; target.vx = pr.kb * (pr.vx < 0 ? -1 : 1);
+      $(pr.side === "p2" ? "pPct" : "cPct").textContent = `${target.pct}%`;
+      spawnSparks(target.x, target.y - 68, pr.col, 24);
       return false;
     }
-    return pr.x < canvas.width + 40;
+    return pr.x < canvas.width + 40 && pr.x > -40;
   });
 
   state.sparks = state.sparks.filter((s) => {
@@ -573,6 +632,7 @@ function loop() {
     } else {
       processInput(t0, dtMs);
       stepPhysics();
+      tickAttacks(t0);
       renderStage(t0);
     }
     telemetry.tick(appMode, performance.now() - t0, { degenerate: evaluator.degenerate });
@@ -741,7 +801,6 @@ $("yOffSlider").oninput = (e) => {
 };
 $("botSel").onchange = (e) => { botMs = Number(e.target.value); };
 $("resetMatchBtn").onclick = () => {
-  for (const intent of pendingAttackIntents) clearTimeout(intent.timer);
   pendingAttackIntents.clear();
   state.p.pct = 0; state.p.hit = 0; state.p.dodge = 0; state.p.shield = 0; state.p.pose = "idle"; state.p.timer = 0; state.p.vx = 0; state.p.vy = 0; state.p.x = 280; state.p.y = FLOOR_Y;
   state.c.pct = 0; state.c.hit = 0; state.c.dodge = 0; state.c.shield = 0; state.c.pose = "idle"; state.c.timer = 0; state.c.vx = 0; state.c.vy = 0; state.c.x = 740; state.c.y = FLOOR_Y;
