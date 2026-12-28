@@ -581,48 +581,79 @@ export function drawDummy(ctx, x, y, col, o, facing = 1, tNow = performance.now(
     rKnee = [18, -18]; rFoot = [24, 0];
   }
 
-  // Apply somersault spin centered on torso
+  // Tumble spin on heavy knockback above 100%
+  if (isHit && (o.pct || 0) >= 100 && Math.abs(o.vx || 0) > 4) {
+    spinRad = Math.sign(o.vx || 1) * facing * (t * 14);
+  }
+
+  // Anticipation & overshoot squash/stretch for juicy impact feel!
+  let sx = 1, sy = 1;
+  if (o.attackTiming && p < 0.45) {
+    sx = 0.92; sy = 1.07; // wind-up anticipation coil
+  } else if (o.attackTiming && p >= 0.45 && p <= 0.62) {
+    sx = 1.14; sy = 0.91; // snappy overshoot stretch on active frame
+  } else if (pose === "jump" && (o.vy || 0) < -6) {
+    sx = 0.88; sy = 1.14; // takeoff stretch
+  } else if (isHit && (o.hit || 0) > 13) {
+    sx = 1.18; sy = 0.84; // hit-impact squash
+  }
+  if (sx !== 1 || sy !== 1) ctx.scale(sx, sy);
+
+  // Apply somersault / tumble spin centered on torso
   if (spinRad !== 0) {
     ctx.translate(0, -34);
     ctx.rotate(spinRad);
     ctx.translate(0, 34);
   }
 
-  // Move VFX behind fighter (impact cones, slash arcs, shockwaves, lightning!)
+  // Move VFX behind fighter (impact cones, layered smear arcs, shockwaves, lightning!)
   if (pose === "jab" || pose === "fsmash") {
     ctx.save();
-    const reach = pose === "fsmash" ? 130 : 88;
-    const g = ctx.createLinearGradient(rHand[0] - 20, rHand[1], rHand[0] + reach * 0.6, rHand[1]);
+    const reach = pose === "fsmash" ? 148 : 96;
+    const g = ctx.createLinearGradient(rHand[0] - 20, rHand[1], rHand[0] + reach * 0.65, rHand[1]);
     g.addColorStop(0, "rgba(255,255,255,0.0)");
     g.addColorStop(0.5, col);
-    g.addColorStop(1, "rgba(255,255,255,0.9)");
+    g.addColorStop(1, "rgba(255,255,255,0.95)");
     ctx.fillStyle = g;
-    ctx.globalAlpha = Math.max(0.2, 1 - p * 0.6);
+    ctx.globalAlpha = Math.max(0.22, 1 - p * 0.55);
     ctx.beginPath();
-    ctx.moveTo(rHand[0] - 12, rHand[1] - 16);
-    ctx.lineTo(rHand[0] + reach * 0.65, rHand[1]);
-    ctx.lineTo(rHand[0] - 12, rHand[1] + 16);
+    ctx.moveTo(rHand[0] - 12, rHand[1] - (pose === "fsmash" ? 22 : 16));
+    ctx.lineTo(rHand[0] + reach * 0.72, rHand[1]);
+    ctx.lineTo(rHand[0] - 12, rHand[1] + (pose === "fsmash" ? 22 : 16));
     ctx.closePath();
     ctx.fill();
+    if (pose === "fsmash" && p > 0.35 && p < 0.75) {
+      ctx.strokeStyle = "rgba(255,255,255,0.9)";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(rHand[0] - 18, rHand[1], 68, -0.7, 0.7);
+      ctx.stroke();
+    }
     ctx.restore();
   } else if (pose === "ftilt" || pose === "utilt") {
     ctx.save();
-    ctx.strokeStyle = col;
-    ctx.lineWidth = 10 * (1 - p * 0.4);
-    ctx.globalAlpha = 0.72;
     ctx.lineCap = "round";
-    ctx.beginPath();
-    if (pose === "ftilt") ctx.arc(10, -56, 76, -0.75, 0.55);
-    else ctx.arc(0, -68, 74, -1.9, -0.35);
-    ctx.stroke();
+    for (const [lw, scCol, al] of [[14 * (1 - p * 0.35), col, 0.68], [5 * (1 - p * 0.35), "#ffffff", 0.9]]) {
+      ctx.strokeStyle = scCol;
+      ctx.lineWidth = lw;
+      ctx.globalAlpha = al;
+      ctx.beginPath();
+      if (pose === "ftilt") ctx.arc(10, -56, 78, -0.82, 0.62);
+      else ctx.arc(0, -68, 76, -1.98, -0.30);
+      ctx.stroke();
+    }
     ctx.restore();
   } else if (pose === "upper") {
     ctx.save();
+    ctx.lineCap = "round";
     ctx.strokeStyle = "#c084fc";
-    ctx.lineWidth = 8;
-    ctx.globalAlpha = 0.75;
+    ctx.lineWidth = 12 * (1 - p * 0.3);
+    ctx.globalAlpha = 0.78;
     ctx.beginPath();
-    ctx.arc(10, -96, 56, 0.2, -1.6, true);
+    ctx.arc(10, -96, 58, 0.25, -1.65, true);
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(255,255,255,0.88)";
+    ctx.lineWidth = 4;
     ctx.stroke();
     ctx.restore();
   } else if (pose === "downb") {

@@ -9,6 +9,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { MotionEvaluator, assignPlayerHands } from "../ui/js/evaluators.js";
+import { DojoTracker } from "../ui/js/dojo.js";
 import { VirtualHandPlayer, REPLAY_CLIPS } from "../ui/js/virtual-hands.js";
 import { auditCoordinateSystem, DEFAULT_FINGER_POSES } from "../ui/js/bus.js";
 import { SpeculativeCoordinator } from "../ui/js/engine.js";
@@ -574,6 +575,31 @@ test("Mid-air fingers (clearly above blue FLOOR_Y=366) NEVER trigger walk via GT
     walks += r.moves.filter((m) => m.id === "walk_r" || m.id === "walk_l" || m.id === "dash_r" || m.id === "dash_l").length;
   }
   assert.equal(walks, 0, `Expected 0 mid-air walks, got ${walks}`);
+});
+
+test("DojoTracker cleanly distinguishes JUMP, PEACE, ROCK, SHAKA, and STARFISH with telemetry", () => {
+  const tracker = new DojoTracker();
+  const cases = [
+    ["JUMP",     { curls: [0.02, 0.92, 0.95, 0.95], splay: 0.25, thumbAbduct: 0.95, thumbCurl: 0.05 }],
+    ["PEACE",    { curls: [0.02, 0.02, 0.95, 0.95], splay: 0.70, thumbAbduct: 0.15, thumbCurl: 0.75 }],
+    ["ROCK",     { curls: [0.02, 0.95, 0.95, 0.04], splay: 0.45, thumbAbduct: 0.15, thumbCurl: 0.75 }],
+    ["SHAKA",    { curls: [0.95, 0.95, 0.95, 0.02], splay: 0.35, thumbAbduct: 0.98, thumbCurl: 0.05 }],
+    ["STARFISH", { ...NAMED_POSES.spread }],
+  ];
+  let now = 0;
+  for (const [id, pose] of cases) {
+    tracker.setTarget(id);
+    tracker.smooth = null;
+    const lm = buildArticulatedHand({ ...pose, wx: 0.50, wy: 0.48 });
+    let snap = null;
+    for (let i = 0; i < 6; i++) {
+      now += 20;
+      snap = tracker.update(lm, now, 20);
+    }
+    assert.ok(snap.matched, `Expected Dojo gesture ${id} to match (metrics=${JSON.stringify(snap.metrics)})`);
+  }
+  const rep = tracker.exportReport();
+  assert.ok(rep.includes("DOJO REPORT") && rep.includes("PEACE:") && rep.includes("ROCK:") && rep.includes("SHAKA:"), rep);
 });
 
 console.log(`\nRan ${passed} JS replay tests — ALL OK (clips available: ${Object.keys(REPLAY_CLIPS).length})`);

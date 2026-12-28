@@ -17,6 +17,7 @@ import { REPLAY_CLIPS, VirtualHandPlayer } from "./virtual-hands.js";
 import {
   drawStageZones, drawBoxingHud, drawPlayerVisual, drawSecondPlayerHand, drawDummy, getBodyTransform,
 } from "./renderer.js";
+import { DOJO_GESTURES, DojoTracker } from "./dojo.js";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("arena");
@@ -29,6 +30,9 @@ const evaluator = new MotionEvaluator();
 const evaluatorP2 = new MotionEvaluator();
 evaluatorP2.restCenter.x = 0.28; // right side of mirrored selfie preview
 const replay = new VirtualHandPlayer();
+const dojo = new DojoTracker();
+const shockwaves = [];
+let impactFlash = 0;
 // Timings in milliseconds: startup and active duration.
 const COMBAT_TIMING = {
   jab: [60, 120], ftilt: [85, 130], utilt: [85, 130], dtilt: [80, 130],
@@ -137,6 +141,8 @@ function tickAttacks(now) {
     state.p.attackTiming = state.c.attackTiming = null;
     combatDebug.outcome = "CLASH";
     sfx.play("shield");
+    shockwaves.push({ x: (state.p.x + state.c.x) / 2, y: (state.p.y + state.c.y) / 2 - 70, r: 12, maxR: 130, col: "#fef08a" });
+    impactFlash = 0.45;
     spawnSparks((state.p.x + state.c.x) / 2, (state.p.y + state.c.y) / 2 - 70, "#fef08a", 20);
     callout("CLASH!", "#fef08a", 32);
   }
@@ -166,7 +172,7 @@ function applyMovement(fighter, move) {
     sfx.play("seal"); return true;
   }
   if (move.walkDir) { fighter.vx = move.walkDir * 12; fighter.timer = 14; return true; }
-  if (move.dashDir) { fighter.vx = move.dashDir * 19; sfx.play("chidori"); return true; }
+  if (move.dashDir) { fighter.vx = move.dashDir * 19; spawnSparks(fighter.x, FLOOR_Y - 6, "#fde047", 8); sfx.play("chidori"); return true; }
   return false;
 }
 function cancelAttack(side) {
@@ -197,7 +203,12 @@ function applyAttackHit(side, move, lat, customCallout, customColor) {
   } else {
     combo = 0; $("comboHud").textContent = 0; clearTimeout(comboTimer);
   }
-  target.hit = 18; target.pct += move.dmg; target.vx = direction * move.kb;
+  const kbScale = 1 + Math.min(1.5, target.pct / 160);
+  target.hit = 18; target.pct += move.dmg; target.vx = direction * move.kb * kbScale;
+  if (move.dmg >= 22) {
+    shockwaves.push({ x: target.x - direction * 12, y: target.y - 68, r: 10, maxR: 115, col: customColor || move.color });
+    impactFlash = 0.35;
+  }
   $(side === "p1" ? "cPct" : "pPct").textContent = `${target.pct}%`;
   spawnSparks(target.x - direction * 18, target.y - 68, customColor || move.color, move.dmg >= 22 ? 22 : 12);
   callout(customCallout || `${side === "p2" ? "P2 " : ""}${move.name} +${move.dmg}%`, customColor || move.color, 50);
@@ -443,6 +454,19 @@ function renderStage(now) {
   }
   ctx.clearRect(-24, -24, canvas.width + 48, canvas.height + 48);
 
+  // Subtle fighter-midpoint stage parallax horizon grid
+  const midOff = ((state.p.x + state.c.x) * 0.5 - 510) * 0.06;
+  ctx.save();
+  ctx.strokeStyle = "rgba(56, 189, 248, 0.08)";
+  ctx.lineWidth = 1;
+  for (let gx = -80; gx <= canvas.width + 80; gx += 72) {
+    ctx.beginPath();
+    ctx.moveTo(gx - midOff, FLOOR_Y);
+    ctx.lineTo(gx - midOff * 0.35, 0);
+    ctx.stroke();
+  }
+  ctx.restore();
+
   // Stage platform
   ctx.fillStyle = "#1e293b";
   ctx.fillRect(110, FLOOR_Y, 860, 22);
@@ -450,7 +474,17 @@ function renderStage(now) {
   ctx.fillRect(110, FLOOR_Y, 860, 4);
 
   if (appMode === "zones") drawStageZones(ctx, evaluator, now);
-  else if (appMode === "boxing") {
+  else if (appMode === "dojo") {
+    const srcHand = liveP1Hand || liveHandsLm[0] || null;
+    if (srcHand && now - lastSeenAt < 1200) {
+      const aspect = (video.videoWidth > 0 && video.videoHeight > 0) ? video.videoHeight / video.videoWidth : 0.75;
+      const lmIso = srcHand.map((lm) => ({ x: lm.x, y: lm.y * aspect, z: (lm.z || 0) * aspect }));
+      const snap = dojo.update(lmIso, now, 16.67);
+      renderDojoPanel(snap);
+    } else {
+      renderDojoPanel({ target: dojo.getTarget(), matched: false, metrics: dojo.lastMetrics, stats: dojo.stats[dojo.targetId], allMatched: [] });
+    }
+  } else if (appMode === "boxing") {
     const activeBox = (!liveP1Hand && liveP2Hand) ? evaluatorP2.boxState : evaluator.boxState;
     drawBoxingHud(ctx, activeBox, $("tierSel")?.value || "full");
   }
@@ -529,6 +563,31 @@ function renderStage(now) {
   // Sparks
   for (const s of state.sparks) {
     ctx.fillStyle = s.col; ctx.fillRect(s.x, s.y, 6, 6);
+  }
+
+  // Shockwave rings (CLASH / heavy hits)
+  for (let i = shockwaves.length - 1; i >= 0; i--) {
+    const sw = shockwaves[i];
+    sw.r += 10;
+    const al = Math.max(0, 1 - sw.r / sw.maxR);
+    ctx.save();
+    ctx.strokeStyle = sw.col;
+    ctx.globalAlpha = al;
+    ctx.lineWidth = Math.max(1.5, 8 * al);
+    ctx.beginPath();
+    ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+    if (sw.r >= sw.maxR) shockwaves.splice(i, 1);
+  }
+
+  // Brief white impact flash frame
+  if (impactFlash > 0) {
+    ctx.save();
+    ctx.fillStyle = `rgba(255,255,255,${impactFlash.toFixed(2)})`;
+    ctx.fillRect(-24, -24, canvas.width + 48, canvas.height + 48);
+    ctx.restore();
+    impactFlash = Math.max(0, impactFlash - 0.08);
   }
 
   // Callout
@@ -842,6 +901,91 @@ async function copyDiag() {
 $("diagBtn").onclick = copyDiag;
 $("closeDiagBtn").onclick = () => $("diagModal").classList.add("hidden");
 $("selectDiagBtn").onclick = () => { $("diagText").select(); document.execCommand?.("copy"); flashCopyOk(); $("diagModal").classList.add("hidden"); };
+
+// ---- Dojo Gesture Lab UI ----
+const dojoGrid = $("dojoGrid");
+if (dojoGrid) {
+  for (const g of DOJO_GESTURES) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "dojo-card";
+    btn.dataset.dojoId = g.id;
+    btn.innerHTML = `<div class="d-top"><span>${g.icon} ${g.name}</span><span class="mono" data-rate>0%</span></div><div class="d-role">${g.role}</div>`;
+    btn.onclick = () => {
+      dojo.setTarget(g.id);
+      renderDojoPanel({ target: dojo.getTarget(), matched: false, metrics: dojo.lastMetrics, stats: dojo.stats[g.id], allMatched: dojo.lastMatched });
+    };
+    dojoGrid.appendChild(btn);
+  }
+}
+
+function renderDojoPanel(snap) {
+  const { target, matched, metrics, stats, allMatched } = snap;
+  if (!$("dojoPanel") || !target || !stats) return;
+  const badge = $("dojoBadge");
+  if (badge) {
+    badge.textContent = matched ? `MATCHED · ${Math.round(stats.curHoldMs)}ms` : (metrics ? "READY" : "NO HAND");
+    badge.classList.toggle("on", !!matched);
+  }
+  if ($("dojoTip")) $("dojoTip").textContent = `${target.icon} ${target.name} (${target.role}): ${target.tip}`;
+  if (dojoGrid) {
+    dojoGrid.querySelectorAll(".dojo-card").forEach((c) => {
+      const id = c.dataset.dojoId;
+      const st = dojo.stats[id];
+      c.classList.toggle("active", id === target.id);
+      c.classList.toggle("matched", allMatched.includes(id));
+      const rateEl = c.querySelector("[data-rate]");
+      if (rateEl) rateEl.textContent = st?.samples ? `${Math.round((st.matches / st.samples) * 100)}%` : "—";
+    });
+  }
+  const stab = stats.samples ? ((stats.matches / stats.samples) * 100).toFixed(0) : "0";
+  if ($("dojoStats")) {
+    $("dojoStats").innerHTML = [
+      `<span class="dojo-stat">ATT <strong>${stats.attempts}</strong></span>`,
+      `<span class="dojo-stat">STAB <strong>${stab}%</strong></span>`,
+      `<span class="dojo-stat">PEAK <strong>${Math.round(stats.peakHoldMs)}ms</strong></span>`,
+      `<span class="dojo-stat">FLK <strong>${stats.flickers}</strong></span>`,
+    ].join("");
+  }
+  const spark = $("dojoSpark");
+  if (spark) {
+    const sc = spark.getContext("2d");
+    sc.clearRect(0, 0, spark.width, spark.height);
+    const h = stats.hist;
+    const bw = spark.width / 80;
+    for (let i = 0; i < h.length; i++) {
+      sc.fillStyle = h[i] ? "#4ade80" : "rgba(148,163,184,0.22)";
+      sc.fillRect(i * bw, h[i] ? 3 : 16, Math.max(1.5, bw - 1), h[i] ? 22 : 9);
+    }
+  }
+  if ($("dojoMetrics") && metrics) {
+    $("dojoMetrics").innerHTML = target.checks.map((ck) => {
+      const v = metrics[ck.key];
+      const ok = ck.op === ">=" ? v >= ck.val : v <= ck.val;
+      const fmt = ck.key === "tAng" ? `${v.toFixed(0)}°` : v.toFixed(2);
+      const tgt = ck.key === "tAng" ? `${ck.val}°` : ck.val.toFixed(2);
+      return `<div class="dojo-mrow ${ok ? "pass" : "fail"}"><span>${ck.label} ${ck.op} ${tgt}</span><strong>${fmt}</strong></div>`;
+    }).join("");
+  }
+  if ($("dojoCollision")) {
+    const cols = Object.entries(stats.collisions).map(([k, v]) => `${k}(${v})`).join(", ");
+    $("dojoCollision").textContent = cols ? `Collisions: ${cols}` : "Collisions: none";
+  }
+}
+
+if ($("dojoResetBtn")) $("dojoResetBtn").onclick = () => {
+  dojo.resetTarget();
+  renderDojoPanel({ target: dojo.getTarget(), matched: false, metrics: dojo.lastMetrics, stats: dojo.stats[dojo.targetId], allMatched: [] });
+};
+if ($("dojoResetAllBtn")) $("dojoResetAllBtn").onclick = () => {
+  dojo.resetAll();
+  renderDojoPanel({ target: dojo.getTarget(), matched: false, metrics: null, stats: dojo.stats[dojo.targetId], allMatched: [] });
+};
+if ($("dojoCopyBtn")) $("dojoCopyBtn").onclick = async () => {
+  const text = dojo.exportReport();
+  try { await navigator.clipboard.writeText(text); callout("DOJO REPORT COPIED!", "#4ade80", 40); }
+  catch { $("diagText").value = text; $("diagModal").classList.remove("hidden"); }
+};
 
 $("statChip").textContent = `${telemetry.totalFires()} fires`;
 updateLatBar("READY", 46);
