@@ -156,6 +156,7 @@
         <button class="btn mode on" data-mode="boxing">🥊 Box</button>
         <button class="btn mode" data-mode="zones">🎯 Zones</button>
         <button class="btn mode" data-mode="dojo">🥋 Dojo</button>
+        <button class="btn mode" data-mode="loco3d">🌍 3D</button>
       </div>
       <div class="row">
         <button id="replayBtn" class="btn" title="Toggle virtual articulated hands replay (Space)">🎬 Replay</button>
@@ -210,9 +211,10 @@
         <canvas id="dojoSpark" width="460" height="24"></canvas>
         <div id="dojoMetrics" class="dojo-metrics mono"></div>
         <div id="dojoCollision" class="muted mono" style="font-size:10px;">Collisions: none</div>
-        <div class="row" style="gap:6px; justify-content:flex-end;">
+        <div class="row" style="gap:6px; justify-content:flex-end; flex-wrap:wrap;">
           <button id="dojoResetBtn" class="btn sm" type="button">Reset Card</button>
           <button id="dojoResetAllBtn" class="btn sm" type="button">Reset All</button>
+          <button id="dojoTransBtn" class="btn sm" type="button">🔀 Trans Report</button>
           <button id="dojoCopyBtn" class="btn sm mode on" type="button">📋 Copy Report</button>
         </div>
       </section>

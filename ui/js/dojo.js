@@ -579,6 +579,14 @@ export class DojoTracker {
     this.lastMetrics = null;
     this.lastMatched = [];
     this.stats = Object.fromEntries(DOJO_GESTURES.map((g) => [g.id, emptyStats()]));
+    this.transEdges = {};
+    this.lastStableId = null;
+    this.lastStableAt = -Infinity;
+    this.lastStableExitAt = -Infinity;
+    this.lastStablePrevId = null;
+    this.pendingGhosts = {};
+    this.activeCandId = null;
+    this.activeCandFrames = 0;
   }
 
   setTarget(id) {
@@ -636,6 +644,14 @@ export class DojoTracker {
     this.lastMatched = [];
     this.scoredCurrentHold = false;
     this.stats = Object.fromEntries(DOJO_GESTURES.map((g) => [g.id, emptyStats()]));
+    this.transEdges = {};
+    this.lastStableId = null;
+    this.lastStableAt = -Infinity;
+    this.lastStableExitAt = -Infinity;
+    this.lastStablePrevId = null;
+    this.pendingGhosts = {};
+    this.activeCandId = null;
+    this.activeCandFrames = 0;
   }
 
   update(lmIso, now = performance.now(), dtMs = 16.67) {
@@ -666,6 +682,42 @@ export class DojoTracker {
       if (g.classify(m)) allMatched.push(g.id);
     }
     this.lastMatched = allMatched;
+
+    // --- Transition telemetry (tracks stable A -> [ghosts] -> B edges) ---
+    const shapeMatches = allMatched.filter((id) => id !== "PALM_BACK");
+    const primary = shapeMatches.length ? shapeMatches[0] : null;
+    if (primary === this.activeCandId) {
+      this.activeCandFrames++;
+    } else {
+      if (this.activeCandId && this.activeCandId !== this.lastStableId && this.activeCandFrames < 4) {
+        this.pendingGhosts[this.activeCandId] = (this.pendingGhosts[this.activeCandId] || 0) + this.activeCandFrames;
+      }
+      this.activeCandId = primary;
+      this.activeCandFrames = 1;
+    }
+    if (primary && this.activeCandFrames === 4) {
+      if (this.lastStableId && this.lastStableId !== primary) {
+        const key = `${this.lastStableId}->${primary}`;
+        if (!this.transEdges[key]) {
+          this.transEdges[key] = { from: this.lastStableId, to: primary, count: 0, clean: 0, osc: 0, durMs: [], ghosts: {} };
+        }
+        const edge = this.transEdges[key];
+        edge.count++;
+        const dtTrans = Math.max(0, Math.round(now - this.lastStableExitAt));
+        if (edge.durMs.length < 120) edge.durMs.push(dtTrans);
+        const ghostKeys = Object.keys(this.pendingGhosts).filter((k) => k !== this.lastStableId && k !== primary);
+        if (!ghostKeys.length) edge.clean++;
+        for (const gk of ghostKeys) edge.ghosts[gk] = (edge.ghosts[gk] || 0) + this.pendingGhosts[gk];
+        if (this.lastStablePrevId === primary && (now - this.lastStableAt) < 400) edge.osc++;
+      }
+      this.lastStablePrevId = this.lastStableId;
+      this.lastStableId = primary;
+      this.lastStableAt = now;
+      this.lastStableExitAt = now;
+      this.pendingGhosts = {};
+    } else if (primary && primary === this.lastStableId) {
+      this.lastStableExitAt = now;
+    }
 
     const target = this.getTarget();
     const st = this.stats[target.id];
@@ -733,8 +785,51 @@ export class DojoTracker {
     };
   }
 
+  recommendNextSigns(selected = [...this.selectedIds], limit = 5) {
+    const selSet = new Set(selected);
+    const edges = Object.values(this.transEdges);
+    return DOJO_GESTURES
+      .filter((g) => !selSet.has(g.id))
+      .map((g) => {
+        const st = this.stats[g.id];
+        const staticBonus = st.samples > 0 ? (st.matches / st.samples) * 40 : (g.group === "rot_safe" ? 28 : g.group === "orient" ? 32 : 16);
+        const flickerPenalty = st.flickers * 2.5;
+        let ghostPenalty = 0;
+        let colPenalty = 0;
+        for (const e of edges) {
+          if (selSet.has(e.from) && selSet.has(e.to) && e.ghosts[g.id]) ghostPenalty += e.ghosts[g.id] * 1.5;
+          if ((e.from === g.id && selSet.has(e.to)) || (e.to === g.id && selSet.has(e.from))) {
+            ghostPenalty += Object.values(e.ghosts).reduce((a, b) => a + b, 0) * 0.4;
+          }
+        }
+        for (const s of selected) {
+          colPenalty += (this.stats[s]?.collisions[g.id] || 0) * 0.5 + (st.collisions[s] || 0) * 0.5;
+        }
+        const score = Math.round(Math.max(0, 50 + staticBonus - flickerPenalty - ghostPenalty - colPenalty));
+        return { id: g.id, name: g.name, group: g.group, score, flk: st.flickers, ghostPenalty: Math.round(ghostPenalty) };
+      })
+      .sort((a, b) => b.score - a.score)
+      .slice(0, limit);
+  }
+
+  exportTransitionReport() {
+    const edges = Object.values(this.transEdges).sort((a, b) => b.count - a.count);
+    const lines = [`DOJO TRANSITION REPORT v5.8 edges=${edges.length} selected=[${[...this.selectedIds].join(",")}]`];
+    for (const e of edges) {
+      const cleanPct = Math.round((e.clean / Math.max(1, e.count)) * 100);
+      const p10 = Math.round(quantile(e.durMs, 0.1));
+      const p50 = Math.round(quantile(e.durMs, 0.5));
+      const p90 = Math.round(quantile(e.durMs, 0.9));
+      const ghosts = Object.entries(e.ghosts).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}:${v}`).join(",") || "none";
+      lines.push(`  ${e.from}->${e.to}: n=${e.count} clean=${cleanPct}% dur=[${p10}/${p50}/${p90}]ms osc=${e.osc} ghosts=[${ghosts}]`);
+    }
+    const recs = this.recommendNextSigns([...this.selectedIds], 5);
+    lines.push(`RECOMMENDED_NEXT: ${recs.map((r) => `${r.id}(${r.score},${r.group},flk=${r.flk},gPen=${r.ghostPenalty})`).join(" ")}`);
+    return lines.join("\n");
+  }
+
   exportReport() {
-    const lines = [`DOJO REPORT v5.7 target=${this.targetId} selected=[${[...this.selectedIds].join(",")}]`];
+    const lines = [`DOJO REPORT v5.8 target=${this.targetId} selected=[${[...this.selectedIds].join(",")}]`];
     for (const g of DOJO_GESTURES) {
       const st = this.stats[g.id];
       if (!st.samples) continue;

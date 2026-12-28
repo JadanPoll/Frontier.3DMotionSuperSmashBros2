@@ -17,7 +17,8 @@ import { REPLAY_CLIPS, VirtualHandPlayer } from "./virtual-hands.js";
 import {
   drawStageZones, drawBoxingHud, drawPlayerVisual, drawSecondPlayerHand, drawDummy, getBodyTransform,
 } from "./renderer.js";
-import { DOJO_GESTURES, DojoTracker, renderHandDiagramSvg } from "./dojo.js";
+import { DOJO_GESTURES, DojoTracker, renderHandDiagramSvg, computeDojoMetrics } from "./dojo.js";
+import { Locomotion3D } from "./locomotion3d.js";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("arena");
@@ -31,6 +32,8 @@ const evaluatorP2 = new MotionEvaluator();
 evaluatorP2.restCenter.x = 0.28; // right side of mirrored selfie preview
 const replay = new VirtualHandPlayer();
 const dojo = new DojoTracker();
+const loco3d = new Locomotion3D();
+const locoKeys = new Set();
 const shockwaves = [];
 let impactFlash = 0;
 // Timings in milliseconds: startup and active duration.
@@ -454,6 +457,51 @@ function renderStage(now) {
     if (shake < 0.4) shake = 0;
   }
   ctx.clearRect(-24, -24, canvas.width + 48, canvas.height + 48);
+
+  if (appMode === "loco3d") {
+    let move = (locoKeys.has("w") || locoKeys.has("arrowup") ? 1 : 0) - (locoKeys.has("s") || locoKeys.has("arrowdown") ? 1 : 0);
+    let turn = (locoKeys.has("d") || locoKeys.has("arrowright") ? 1 : 0) - (locoKeys.has("a") || locoKeys.has("arrowleft") ? 1 : 0);
+    let jump = locoKeys.has(" ");
+    let sprint = locoKeys.has("shift");
+    let brake = false;
+    let crouch = locoKeys.has("c");
+    let pulse = locoKeys.has("e");
+    let dash = locoKeys.has("q");
+    let sign = "KEYS";
+    const srcHand = liveP1Hand || liveHandsLm[0] || null;
+    if (srcHand && now - lastSeenAt < 1200) {
+      const aspect = (video.videoWidth > 0 && video.videoHeight > 0) ? video.videoHeight / video.videoWidth : 0.75;
+      const lmIso = srcHand.map((lm) => ({ x: lm.x, y: lm.y * aspect, z: (lm.z || 0) * aspect }));
+      const m = computeDojoMetrics(lmIso);
+      const matched = DOJO_GESTURES.filter((g) => g.classify(m)).map((g) => g.id);
+      const w = srcHand[0];
+      // Mirrored selfie wrist joystick: left/right turns yaw, up/down moves fwd/back
+      const dx = (0.5 - w.x) * 3.0;
+      const dy = (0.55 - w.y) * 3.0;
+      if (Math.abs(dx) > 0.14) turn = Math.max(-1, Math.min(1, dx));
+      if (Math.abs(dy) > 0.14) move = Math.max(-1, Math.min(1, dy));
+      if (matched.includes("PALM_BACK")) crouch = true;
+      if (matched.includes("FIST")) brake = true;
+      if (matched.includes("PEACE")) sprint = true;
+      if (matched.includes("JUMP")) jump = true;
+      if (matched.includes("OK_RING")) pulse = true;
+      if (matched.includes("ROCK") || matched.includes("SHAKA")) dash = true;
+      sign = matched.join("+") || "NEUTRAL";
+    }
+    loco3d.step({ dt: 1 / 60, move, turn, jump, sprint, brake, crouch, pulse, dash, sign });
+    loco3d.render(ctx, canvas.width, canvas.height, now);
+    if (vision.active && !replay.active && $("pipToggle").checked && video.readyState >= 2 && video.videoWidth > 0) {
+      ctx.save();
+      ctx.globalAlpha = 0.85;
+      ctx.translate(154, 68);
+      ctx.scale(-1, 1);
+      ctx.drawImage(video, 0, 0, 140, 105);
+      ctx.restore();
+      ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 2; ctx.strokeRect(14, 68, 140, 105);
+    }
+    ctx.restore();
+    return;
+  }
 
   // Subtle fighter-midpoint stage parallax horizon grid
   const midOff = ((state.p.x + state.c.x) * 0.5 - 510) * 0.06;
@@ -1009,11 +1057,21 @@ if ($("dojoPresetAll")) $("dojoPresetAll").onclick = () => { dojo.selectPreset("
 if ($("dojoNextBtn")) $("dojoNextBtn").onclick = () => { dojo.nextTarget(); refreshDojo(); };
 if ($("dojoResetBtn")) $("dojoResetBtn").onclick = () => { dojo.resetTarget(); refreshDojo(); };
 if ($("dojoResetAllBtn")) $("dojoResetAllBtn").onclick = () => { dojo.resetAll(); refreshDojo(); };
+if ($("dojoTransBtn")) $("dojoTransBtn").onclick = async () => {
+  const text = dojo.exportTransitionReport();
+  try { await navigator.clipboard.writeText(text); callout("TRANS REPORT COPIED!", "#38bdf8", 40); }
+  catch { $("diagText").value = text; $("diagModal").classList.remove("hidden"); }
+};
 if ($("dojoCopyBtn")) $("dojoCopyBtn").onclick = async () => {
   const text = dojo.exportReport();
   try { await navigator.clipboard.writeText(text); callout("DOJO REPORT COPIED!", "#4ade80", 40); }
   catch { $("diagText").value = text; $("diagModal").classList.remove("hidden"); }
 };
+window.addEventListener("keydown", (e) => {
+  if (appMode !== "loco3d" || e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+  locoKeys.add(e.key.toLowerCase());
+});
+window.addEventListener("keyup", (e) => locoKeys.delete(e.key.toLowerCase()));
 
 $("statChip").textContent = `${telemetry.totalFires()} fires`;
 updateLatBar("READY", 46);
