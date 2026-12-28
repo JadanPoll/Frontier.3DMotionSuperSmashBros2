@@ -183,12 +183,12 @@ export class Locomotion3D {
   }
 
   _camera() {
-    const camDist = this.sprinting ? 10.6 : 9.4;
-    const camH = (this.crouching ? 3.5 : 4.7) + this.y * 0.45;
+    const camDist = this.sprinting ? 11.0 : 9.6;
+    const camH = (this.crouching ? 3.2 : 4.2) + this.y * 0.42;
     const cx = this.x - Math.sin(this.camYaw) * camDist;
     const cz = this.z - Math.cos(this.camYaw) * camDist;
-    const pitch = -0.25; // look comfortably down at runner + horizon
-    return { cx, cy: camH, cz, yaw: this.camYaw, pitch, fov: this.sprinting ? 430 : 490 };
+    const pitch = 0.24; // positive = look downward so runner sits squarely at ~74% down the frame
+    return { cx, cy: camH, cz, yaw: this.camYaw, pitch, fov: this.sprinting ? 440 : 500 };
   }
 
   _project(wx, wy, wz, w, h, cam) {
@@ -198,13 +198,13 @@ export class Locomotion3D {
     const cs = Math.cos(-cam.yaw), sn = Math.sin(-cam.yaw);
     const rx = dx * cs - dz * sn;
     const rz0 = dx * sn + dz * cs;
-    // Apply downward camera pitch
-    const cp = Math.cos(-cam.pitch), sp = Math.sin(-cam.pitch);
-    const ry = dy * cp - rz0 * sp;
-    const rz = dy * sp + rz0 * cp;
+    // Rotate camera downward by +pitch (ground/runner move UP into view)
+    const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+    const ry = dy * cp + rz0 * sp;
+    const rz = -dy * sp + rz0 * cp;
     if (rz < 0.4) return null;
     const s = cam.fov / rz;
-    return [w * 0.5 + rx * s, h * 0.48 - ry * s, rz, s];
+    return [w * 0.5 + rx * s, h * 0.46 - ry * s, rz, s];
   }
 
   _drawRunner(ctx, w, h, cam) {
@@ -417,10 +417,11 @@ export class Locomotion3D {
 
     // Crisp light-mode HUD banner
     ctx.save();
-    ctx.fillStyle = "rgba(255,255,255,0.88)";
+    const bw = Math.min(w - 24, 700);
+    ctx.fillStyle = "rgba(255,255,255,0.90)";
     ctx.strokeStyle = "rgba(15,23,42,0.18)";
     ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.roundRect(w * 0.5 - 270, 14, 540, 44, 12); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.roundRect(w * 0.5 - bw * 0.5, 14, bw, 44, 12); ctx.fill(); ctx.stroke();
     ctx.font = "800 12px ui-monospace, monospace";
     ctx.textAlign = "center";
     ctx.fillStyle = "#0f172a";
@@ -428,7 +429,7 @@ export class Locomotion3D {
     ctx.fillText(`SIGN: ${this.activeSign}  ·  ${modeTag}  ·  SPD ${this.speed.toFixed(1)}  ·  BEACONS: ${this.score}`, w * 0.5, 33);
     ctx.font = "600 10px ui-monospace, monospace";
     ctx.fillStyle = "#475569";
-    ctx.fillText("👌 OK + TILT (±14° lock) = Turn & Cruise  ·  👆 L = Jump  ·  ✌️ PEACE = Sprint  ·  👊 FIST = Brake  ·  🤚 BACK = Crouch  ·  🤘/🤙 = Dash", w * 0.5, 49);
+    ctx.fillText("👌 OK+TILT (±14° lock) = Turn & Cruise · 👆 L = Jump · ✌️ = Sprint · 👊 = Brake · 🤚 = Crouch · 🤘/🤙 = Dash", w * 0.5, 49);
     ctx.restore();
 
     this._drawTiltGauge(ctx, w, h);

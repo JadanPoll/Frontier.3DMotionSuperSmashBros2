@@ -477,11 +477,9 @@ function renderStage(now) {
       const m = computeDojoMetrics(lmIso);
       const matched = DOJO_GESTURES.filter((g) => g.classify(m)).map((g) => g.id);
       const w = srcHand[0];
-      // Mirrored selfie wrist joystick: up/down moves fwd/back, left/right steers when OK_RING isn't held
-      const dx = (0.5 - w.x) * 3.0;
-      const dy = (0.55 - w.y) * 3.0;
-      if (Math.abs(dx) > 0.14) turn = Math.max(-1, Math.min(1, dx));
-      if (Math.abs(dy) > 0.14) move = Math.max(-1, Math.min(1, dy));
+      // Vertical wrist position drives fwd/back; turning is driven cleanly by OK_RING tilt (±14° deadzone) or WASD/Arrows
+      const dy = (0.55 - w.y) * 2.6;
+      if (Math.abs(dy) > 0.20) move = Math.max(-1, Math.min(1, dy));
       // Z-axis wrist roll/tilt in mirrored camera plane (0° = upright, + = right, - = left)
       tiltDeg = Math.atan2(-(lmIso[9].x - lmIso[0].x), -(lmIso[9].y - lmIso[0].y)) * (180 / Math.PI);
       if (matched.includes("PALM_BACK")) crouch = true;
