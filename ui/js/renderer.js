@@ -174,9 +174,9 @@ export function drawBoxingHud(ctx, boxState, tier = "standard") {
   ctx.font = "700 10px ui-monospace, monospace"; ctx.textAlign = "center";
   ctx.fillStyle = "rgba(148,163,184,0.72)";
   const hint = tier === "full"
-    ? "✋ QUICK LIFT = JUMP  ·  👊 FIST flick ←/→ = ROLL  ·  STARFISH reserved  ·  GROUND: FLAT → / VERT ←"
+    ? "✋ QUICK LIFT = JUMP  ·  👊 FIST WRIST TWIST = ROLL  ·  STARFISH reserved  ·  GROUND: FLAT → / VERT ←"
     : tier === "standard"
-    ? "👊 FIST = REST · flick ←/→ = ROLL  ·  🐍 SNAKE = A  ·  🐟 FISH = GRAB  ·  🦷 TEETH = B"
+    ? "👊 FIST wrist twist = ROLL  ·  🐍 SNAKE = A  ·  🐟 FISH = GRAB  ·  🦷 TEETH = B"
     : "COMPACT TIER (max stability):  👊 FIST · 🐍 SNAKE · 🐟 FISH · 🦷 TEETH";
   ctx.fillText(hint, 540, FLOOR_Y - 12);
 
@@ -477,13 +477,14 @@ export function drawDummy(ctx, x, y, col, o, facing = 1, tNow = performance.now(
     lKnee = [-2, -28]; lFoot = [12, -10];
     rKnee = [-18, -26]; rFoot = [-26, -4];
   } else if (pose === "roll_f" || pose === "roll_b") {
-    const dir = pose === "roll_f" ? 1 : -1;
-    spinRad = dir * p * Math.PI * 2;
+    const screenDir = pose === "roll_f" ? 1 : -1;
+    const localDir = screenDir * facing;
+    spinRad = localDir * p * Math.PI * 2;
     // Draw trailing afterimage ghost rings
     for (let g = 1; g <= 2; g++) {
       ctx.save();
       ctx.globalAlpha = 0.22 / g;
-      ctx.translate(-dir * g * 20, -34);
+      ctx.translate(-localDir * g * 20, -34);
       ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 4;
       ctx.beginPath(); ctx.arc(0, 0, 26, 0, Math.PI * 2); ctx.stroke();
       ctx.restore();

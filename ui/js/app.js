@@ -88,7 +88,7 @@ function spawnSparks(x, y, col, count = 16) {
   }
 }
 
-function triggerMove(id, src = "tap", latencyOverride = null, customCallout = null, customColor = null) {
+function triggerMove(id, src = "tap", latencyOverride = null, customCallout = null, customColor = null, cancelDamage = false) {
   const m = MOVES[id];
   if (!m) return;
   const lat = latencyOverride ?? m.ms;
@@ -133,17 +133,17 @@ function triggerMove(id, src = "tap", latencyOverride = null, customCallout = nu
   }
   if (m.id === "upper" && state.p.y >= FLOOR_Y - 6) state.p.vy = -13;
   if (m.id === "downb" && state.p.y < FLOOR_Y - 6) state.p.vy = 16;
+  if (m.dashHit) {
+    sfx.play("chidori");
+    state.p.vx = 18;
+  }
+  if (cancelDamage && m.dmg > 0) return;
   if (m.proj) {
     sfx.play("fire");
     state.projs.push({ x: state.p.x + 48, y: state.p.y - 72, vx: 15, col: m.color, dmg: m.dmg, kb: m.kb, glyph: m.proj });
     callout(customCallout || m.name, customColor || m.color, 60);
     return;
   }
-  if (m.dashHit) {
-    sfx.play("chidori");
-    state.p.vx = 18;
-  }
-
   const delay = Math.min(260, Math.round(lat));
   setTimeout(() => {
     if (lat >= botMs) {
@@ -168,16 +168,16 @@ function triggerMove(id, src = "tap", latencyOverride = null, customCallout = nu
   }, delay);
 }
 
-function applyEvalResult(res) {
+function applyEvalResult(res, { cancelAttacks = false } = {}) {
   if (res.holdShield) state.p.shield = Math.max(state.p.shield, 12);
   if (res.sealChanged) sfx.play("seal");
   for (const hb of res.heldBlocks) telemetry.heldBlock(appMode, hb);
   for (const mv of res.moves) {
-    triggerMove(mv.id, mv.src, mv.latencyMs, mv.callout, mv.color);
+    triggerMove(mv.id, mv.src, mv.latencyMs, mv.callout, mv.color, cancelAttacks);
   }
 }
 
-function triggerP2Move(id) {
+function triggerP2Move(id, cancelDamage = false) {
   const m = MOVES[id];
   if (!m) return;
   state.c.pose = m.id;
@@ -191,6 +191,7 @@ function triggerP2Move(id) {
   if (m.dashHit) state.c.vx = -18;
   if (m.id === "upper" && state.c.y >= FLOOR_Y - 6) state.c.vy = -13;
   if (m.id === "downb" && state.c.y < FLOOR_Y - 6) state.c.vy = 16;
+  if (cancelDamage && m.dmg > 0) return;
   if (m.dmg > 0) {
     if (state.p.dodge > 0) return;
     if (state.p.shield > 0) {
@@ -215,7 +216,7 @@ function triggerP2Move(id) {
   }
 }
 
-function applyEvalResultP2(res) {
+function applyEvalResultP2(res, { cancelAttacks = false } = {}) {
   const mirrored = { walk_r: "walk_l", walk_l: "walk_r", dash_r: "dash_l", dash_l: "dash_r", roll_f: "roll_b", roll_b: "roll_f" };
   for (const mv of res.moves) {
     // Resolve P2's left-facing direction once, so move ID, animation, and travel agree.
@@ -224,8 +225,12 @@ function applyEvalResultP2(res) {
     else if (mv.src === "box:SNAKE_LEFT") id = "ftilt";
     else if (mv.src === "box:TEETH_RIGHT") id = "nspec";
     else if (mv.src === "box:TEETH_LEFT") id = "sideb";
-    triggerP2Move(id);
+    triggerP2Move(id, cancelAttacks);
   }
+}
+
+function hasOffensiveMove(res) {
+  return !!res?.moves?.some((mv) => (MOVES[mv.id]?.dmg || 0) > 0);
 }
 
 function updateSealHud() {
@@ -343,23 +348,30 @@ function processInput(now, dtMs) {
       : 0.75;
     const yGain = Number($("yGainSlider")?.value || 135) / 100;
     const yOffset = Number($("yOffSlider")?.value || 8) / 100;
+    let res2 = null;
     if (p1) {
       res = evaluator.evaluateHands([p1], {
         appMode, coordMode: $("coordSel").value, pinchThresh, zoneGain: gain, yGain, yOffset, aspect, tier, ms: det.ms, now,
       });
-      applyEvalResult(res);
     } else {
       evaluator.resetHandPresence();
     }
     if (p2) {
-      const res2 = evaluatorP2.evaluateHands([p2], {
+      res2 = evaluatorP2.evaluateHands([p2], {
         appMode: "boxing", coordMode: "compass", pinchThresh, zoneGain: gain, yGain, yOffset, aspect, tier, ms: det.ms, now,
       });
-      applyEvalResultP2(res2);
-      if (!res) res = res2;
     } else {
       evaluatorP2.resetHandPresence();
     }
+    const clash = appMode === "boxing" && p1 && p2 && hasOffensiveMove(res) && hasOffensiveMove(res2);
+    if (p1) applyEvalResult(res, { cancelAttacks: clash });
+    if (p2) applyEvalResultP2(res2, { cancelAttacks: clash });
+    if (clash) {
+      sfx.play("shield");
+      spawnSparks((state.p.x + state.c.x) * 0.5, FLOOR_Y - 66, "#fef08a", 20);
+      callout("CLASH!", "#fef08a", 32);
+    }
+    if (!res) res = res2;
     if ($("cLabel")) $("cLabel").textContent = autoTwoP ? "P2" : "CPU";
     if (!replay.active) {
       const tag = playerModeLabel === "1P" ? (vision.delegate || "SIM") : playerModeLabel;
