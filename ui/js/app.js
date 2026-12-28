@@ -29,6 +29,9 @@ const evaluator = new MotionEvaluator();
 const evaluatorP2 = new MotionEvaluator();
 evaluatorP2.restCenter.x = 0.28; // right side of mirrored selfie preview
 const replay = new VirtualHandPlayer();
+// Allow separate hand classifiers several camera frames to report a mirrored attack.
+const ATTACK_CLASH_WINDOW_MS = 120;
+const pendingAttackIntents = new Set();
 
 let appMode = "boxing";
 let zonesInput = "hands";
@@ -88,7 +91,38 @@ function spawnSparks(x, y, col, count = 16) {
   }
 }
 
-function triggerMove(id, src = "tap", latencyOverride = null, customCallout = null, customColor = null, cancelDamage = false) {
+function queueAttackIntent(side, resolve, minimumDelayMs = 0) {
+  const now = performance.now();
+  const canClash = appMode === "boxing" && !!liveP1Hand && !!liveP2Hand;
+  if (!canClash) {
+    if (minimumDelayMs > 0) setTimeout(resolve, minimumDelayMs);
+    else resolve();
+    return true;
+  }
+  const opposing = [...pendingAttackIntents].filter((intent) =>
+    intent.side !== side && now - intent.startedAt <= ATTACK_CLASH_WINDOW_MS
+  );
+  if (opposing.length) {
+    for (const intent of opposing) {
+      clearTimeout(intent.timer);
+      pendingAttackIntents.delete(intent);
+    }
+    sfx.play("shield");
+    spawnSparks((state.p.x + state.c.x) * 0.5, FLOOR_Y - 66, "#fef08a", 20);
+    callout("CLASH!", "#fef08a", 32);
+    return false;
+  }
+
+  const intent = { side, startedAt: now, timer: null };
+  pendingAttackIntents.add(intent);
+  intent.timer = setTimeout(() => {
+    pendingAttackIntents.delete(intent);
+    resolve();
+  }, Math.max(ATTACK_CLASH_WINDOW_MS, minimumDelayMs));
+  return true;
+}
+
+function triggerMove(id, src = "tap", latencyOverride = null, customCallout = null, customColor = null) {
   const m = MOVES[id];
   if (!m) return;
   const lat = latencyOverride ?? m.ms;
@@ -137,15 +171,16 @@ function triggerMove(id, src = "tap", latencyOverride = null, customCallout = nu
     sfx.play("chidori");
     state.p.vx = 18;
   }
-  if (cancelDamage && m.dmg > 0) return;
   if (m.proj) {
-    sfx.play("fire");
-    state.projs.push({ x: state.p.x + 48, y: state.p.y - 72, vx: 15, col: m.color, dmg: m.dmg, kb: m.kb, glyph: m.proj });
-    callout(customCallout || m.name, customColor || m.color, 60);
+    queueAttackIntent("p1", () => {
+      sfx.play("fire");
+      state.projs.push({ x: state.p.x + 48, y: state.p.y - 72, vx: 15, col: m.color, dmg: m.dmg, kb: m.kb, glyph: m.proj });
+      callout(customCallout || m.name, customColor || m.color, 60);
+    });
     return;
   }
   const delay = Math.min(260, Math.round(lat));
-  setTimeout(() => {
+  queueAttackIntent("p1", () => {
     if (lat >= botMs) {
       state.c.dodge = 20;
       state.c.vx = 5;
@@ -168,16 +203,16 @@ function triggerMove(id, src = "tap", latencyOverride = null, customCallout = nu
   }, delay);
 }
 
-function applyEvalResult(res, { cancelAttacks = false } = {}) {
+function applyEvalResult(res) {
   if (res.holdShield) state.p.shield = Math.max(state.p.shield, 12);
   if (res.sealChanged) sfx.play("seal");
   for (const hb of res.heldBlocks) telemetry.heldBlock(appMode, hb);
   for (const mv of res.moves) {
-    triggerMove(mv.id, mv.src, mv.latencyMs, mv.callout, mv.color, cancelAttacks);
+    triggerMove(mv.id, mv.src, mv.latencyMs, mv.callout, mv.color);
   }
 }
 
-function triggerP2Move(id, cancelDamage = false) {
+function triggerP2Move(id) {
   const m = MOVES[id];
   if (!m) return;
   state.c.pose = m.id;
@@ -191,32 +226,33 @@ function triggerP2Move(id, cancelDamage = false) {
   if (m.dashHit) state.c.vx = -18;
   if (m.id === "upper" && state.c.y >= FLOOR_Y - 6) state.c.vy = -13;
   if (m.id === "downb" && state.c.y < FLOOR_Y - 6) state.c.vy = 16;
-  if (cancelDamage && m.dmg > 0) return;
   if (m.dmg > 0) {
-    if (state.p.dodge > 0) return;
-    if (state.p.shield > 0) {
-      sfx.play("shield");
-      const chip = Math.max(1, Math.round(m.dmg * 0.2));
-      state.p.pct += chip;
-      state.p.vx = -m.kb * 0.35;
+    queueAttackIntent("p2", () => {
+      if (state.p.dodge > 0) return;
+      if (state.p.shield > 0) {
+        sfx.play("shield");
+        const chip = Math.max(1, Math.round(m.dmg * 0.2));
+        state.p.pct += chip;
+        state.p.vx = -m.kb * 0.35;
+        $("pPct").textContent = `${state.p.pct}%`;
+        spawnSparks(state.p.x + 16, state.p.y - 68, "#38bdf8", 8);
+        callout("BLOCKED!", "#38bdf8", 28);
+        return;
+      }
+      sfx.play("hit");
+      hitstop = m.dmg >= 22 ? 4 : 2;
+      shake = 7;
+      state.p.hit = 14;
+      state.p.pct += m.dmg;
+      state.p.vx = -m.kb;
       $("pPct").textContent = `${state.p.pct}%`;
-      spawnSparks(state.p.x + 16, state.p.y - 68, "#38bdf8", 8);
-      callout("BLOCKED!", "#38bdf8", 28);
-      return;
-    }
-    sfx.play("hit");
-    hitstop = m.dmg >= 22 ? 4 : 2;
-    shake = 7;
-    state.p.hit = 14;
-    state.p.pct += m.dmg;
-    state.p.vx = -m.kb;
-    $("pPct").textContent = `${state.p.pct}%`;
-    spawnSparks(state.p.x + 16, state.p.y - 68, "#ef4444", 12);
-    callout(`P2 ${m.name} +${m.dmg}%`, "#ef4444", 36);
+      spawnSparks(state.p.x + 16, state.p.y - 68, "#ef4444", 12);
+      callout(`P2 ${m.name} +${m.dmg}%`, "#ef4444", 36);
+    });
   }
 }
 
-function applyEvalResultP2(res, { cancelAttacks = false } = {}) {
+function applyEvalResultP2(res) {
   const mirrored = { walk_r: "walk_l", walk_l: "walk_r", dash_r: "dash_l", dash_l: "dash_r", roll_f: "roll_b", roll_b: "roll_f" };
   for (const mv of res.moves) {
     // Resolve P2's left-facing direction once, so move ID, animation, and travel agree.
@@ -225,12 +261,8 @@ function applyEvalResultP2(res, { cancelAttacks = false } = {}) {
     else if (mv.src === "box:SNAKE_LEFT") id = "ftilt";
     else if (mv.src === "box:TEETH_RIGHT") id = "nspec";
     else if (mv.src === "box:TEETH_LEFT") id = "sideb";
-    triggerP2Move(id, cancelAttacks);
+    triggerP2Move(id);
   }
-}
-
-function hasOffensiveMove(res) {
-  return !!res?.moves?.some((mv) => (MOVES[mv.id]?.dmg || 0) > 0);
 }
 
 function updateSealHud() {
@@ -363,14 +395,8 @@ function processInput(now, dtMs) {
     } else {
       evaluatorP2.resetHandPresence();
     }
-    const clash = appMode === "boxing" && p1 && p2 && hasOffensiveMove(res) && hasOffensiveMove(res2);
-    if (p1) applyEvalResult(res, { cancelAttacks: clash });
-    if (p2) applyEvalResultP2(res2, { cancelAttacks: clash });
-    if (clash) {
-      sfx.play("shield");
-      spawnSparks((state.p.x + state.c.x) * 0.5, FLOOR_Y - 66, "#fef08a", 20);
-      callout("CLASH!", "#fef08a", 32);
-    }
+    if (p1) applyEvalResult(res);
+    if (p2) applyEvalResultP2(res2);
     if (!res) res = res2;
     if ($("cLabel")) $("cLabel").textContent = autoTwoP ? "P2" : "CPU";
     if (!replay.active) {
@@ -715,6 +741,8 @@ $("yOffSlider").oninput = (e) => {
 };
 $("botSel").onchange = (e) => { botMs = Number(e.target.value); };
 $("resetMatchBtn").onclick = () => {
+  for (const intent of pendingAttackIntents) clearTimeout(intent.timer);
+  pendingAttackIntents.clear();
   state.p.pct = 0; state.p.hit = 0; state.p.dodge = 0; state.p.shield = 0; state.p.pose = "idle"; state.p.timer = 0; state.p.vx = 0; state.p.vy = 0; state.p.x = 280; state.p.y = FLOOR_Y;
   state.c.pct = 0; state.c.hit = 0; state.c.dodge = 0; state.c.shield = 0; state.c.pose = "idle"; state.c.timer = 0; state.c.vx = 0; state.c.vy = 0; state.c.x = 740; state.c.y = FLOOR_Y;
   combo = 0;
