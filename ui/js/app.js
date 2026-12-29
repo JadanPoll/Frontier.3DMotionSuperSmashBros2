@@ -539,11 +539,17 @@ function renderStage(now) {
     ctx.strokeRect(14, 68, 140, 105);
   };
 
-  if (appMode === "race") {
+  const pickGamePlayers = () => {
     const forceTwoP = !!$("twoPlayerToggle")?.checked;
-    const p1Src = liveP1Hand || (!liveP2Hand ? liveHandsLm[0] : null) || null;
-    const p2Src = liveP2Hand || null;
-    const twoP = forceTwoP || !!p2Src;
+    const bothPresent = !!(liveP1Hand && liveP2Hand);
+    const twoP = forceTwoP || bothPresent;
+    const p1Src = liveP1Hand || liveP2Hand || liveHandsLm[0] || null;
+    const p2Src = bothPresent ? liveP2Hand : null;
+    return { p1Src, p2Src, twoP };
+  };
+
+  if (appMode === "race") {
+    const { p1Src, p2Src, twoP } = pickGamePlayers();
     const p1Inp = readGameHand(p1Src, {
       steer: (locoKeys.has("d") || locoKeys.has("arrowright") ? 1 : 0) - (locoKeys.has("a") || locoKeys.has("arrowleft") ? 1 : 0),
       gas: locoKeys.has("w") || locoKeys.has("arrowup"),
@@ -570,10 +576,7 @@ function renderStage(now) {
   }
 
   if (appMode === "loco3d") {
-    const forceTwoP = !!$("twoPlayerToggle")?.checked;
-    const p1Src = liveP1Hand || (!liveP2Hand ? liveHandsLm[0] : null) || null;
-    const p2Src = liveP2Hand || null;
-    const twoP = forceTwoP || !!p2Src;
+    const { p1Src, p2Src, twoP } = pickGamePlayers();
     const p1Inp = readGameHand(p1Src, {
       move: (locoKeys.has("w") || locoKeys.has("arrowup") ? 1 : 0) - (locoKeys.has("s") || locoKeys.has("arrowdown") ? 1 : 0),
       turn: (locoKeys.has("d") || locoKeys.has("arrowright") ? 1 : 0) - (locoKeys.has("a") || locoKeys.has("arrowleft") ? 1 : 0),
@@ -600,10 +603,7 @@ function renderStage(now) {
   }
 
   if (appMode === "pong") {
-    const forceTwoP = !!$("twoPlayerToggle")?.checked;
-    const p1Src = liveP1Hand || (!liveP2Hand ? liveHandsLm[0] : null) || null;
-    const p2Src = liveP2Hand || null;
-    const twoP = forceTwoP || !!p2Src;
+    const { p1Src, p2Src, twoP } = pickGamePlayers();
     const p1Base = readGameHand(p1Src, { sign: "KEYS" });
     const p2Base = readGameHand(p2Src, { sign: p2Src ? "P2 HAND" : "WAIT P2" });
     const keyTilt = (locoKeys.has("e") ? 28 : 0) - (locoKeys.has("q") ? 28 : 0);

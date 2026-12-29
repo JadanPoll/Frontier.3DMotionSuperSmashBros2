@@ -1,17 +1,17 @@
-// PongMaster 3D — Broadcast-Studio 3D Table Tennis Disc (v6.2.0).
-// Inspired by real-time studio table tennis games, upgraded with:
-//   - 3-Tier Assist Dial: ASSIST (Wii-Sports auto-guide) -> BALANCED -> PRO (pure 1:1)
-//   - Wii-Baseball-style timing feedback: EARLY / PERFECT! / LATE + live sweet-spot bar
-//   - Hands-only guards: edge-on tilt freeze, dt-spike guard on dropped frames, late-hit buffer
-//   - Studio Broadcast Visuals: volumetric lights, animated crowd & LED ribbon board,
-//     beveled tournament table, cross-hatched net, opponent silhouette, spark bursts & afterimages
-//   - Auto 2P split-screen duel when a 2nd hand enters frame
+// PongMaster 3D — Sleek 3rd-Person Studio Table Tennis Disc (v6.3.0).
+// Visual layout calibrated directly to clean 3rd-person broadcast framing:
+//   - Pulled-back elevated camera so you clearly see BOTH players, arms, paddles & full table
+//   - Dark charcoal arena court with crisp glowing crimson boundary rectangle
+//   - Matte obsidian-slate table with bold crimson edges, clean mesh net & overhead light pool
+//   - Real timing sweet-spot (no more 100% EARLY in ASSIST!)
+//   - 3-Tier Assist Dial: ASSIST -> BALANCED -> PRO (press T to cycle)
+//   - Auto 2P split-screen ONLY when 2 simultaneous hands are present (right-hand solo = P1!)
 
 import { drawSplitBadge } from "../assets.js";
 
-const TABLE_W = 2.6;
+const TABLE_W = 2.5;
 const HALF_W = TABLE_W * 0.5;
-const TABLE_L = 4.4;
+const TABLE_L = 4.2;
 const HALF_L = TABLE_L * 0.5;
 const NET_H = 0.22;
 const BALL_R = 0.055;
@@ -20,13 +20,13 @@ const PADDLE_RX = 0.34;
 const PADDLE_RY = 0.30;
 
 export const ASSIST_MODES = {
-  assist:   { label: "ASSIST",   magnet: 0.78, rxMult: 1.48, ryMult: 1.42, zBuf: 0.34, color: "#4ade80" },
+  assist:   { label: "ASSIST",   magnet: 0.78, rxMult: 1.48, ryMult: 1.42, zBuf: 0.32, color: "#4ade80" },
   balanced: { label: "BALANCED", magnet: 0.42, rxMult: 1.18, ryMult: 1.15, zBuf: 0.18, color: "#facc15" },
-  pro:      { label: "PRO",      magnet: 0.00, rxMult: 1.00, ryMult: 1.00, zBuf: 0.06, color: "#fb7185" },
+  pro:      { label: "PRO",      magnet: 0.00, rxMult: 1.00, ryMult: 1.00, zBuf: 0.07, color: "#fb7185" },
 };
 const ASSIST_ORDER = ["assist", "balanced", "pro"];
 
-function makePaddle(id, zPos, color) {
+function makePaddle(id, zPos, color, shirtCol, hairCol) {
   return {
     id,
     x: 0,
@@ -38,23 +38,19 @@ function makePaddle(id, zPos, color) {
     vy: 0,
     tiltDeg: 0,
     color,
+    shirtCol,
+    hairCol,
     hasHand: false,
     sign: "READY",
     swingFlash: 0,
     score: 0,
-    ghosts: [], // motion-blur afterimages
+    ghosts: [],
   };
 }
 
 export class PongGame {
   constructor() {
     this.assistLevel = "assist";
-    this.crowd = Array.from({ length: 34 }, (_, i) => ({
-      x: ((i / 33) - 0.5) * 9.8,
-      row: i % 2,
-      phase: i * 0.73,
-      col: i % 3 === 0 ? "#1e293b" : i % 3 === 1 ? "#334155" : "#273549",
-    }));
     this.reset();
   }
 
@@ -74,8 +70,8 @@ export class PongGame {
 
   reset() {
     this.twoP = false;
-    this.p1 = makePaddle("P1", -HALF_L - 0.16, "#f472b6"); // iconic pink paddle
-    this.p2 = makePaddle("P2", HALF_L + 0.16, "#38bdf8");  // crisp cyan paddle
+    this.p1 = makePaddle("P1", -HALF_L - 0.16, "#ef4444", "#0f172a", "#fde047"); // black shirt, bright hair, red paddle
+    this.p2 = makePaddle("P2", HALF_L + 0.16, "#38bdf8", "#f8fafc", "#475569");  // white jersey, blue paddle
     this.ball = {
       x: 0, y: 0.55, z: -1.1,
       vx: 0, vy: 1.0, vz: 3.8,
@@ -93,7 +89,7 @@ export class PongGame {
     this.slices = 0;
     this.drives = 0;
     this.timingCounts = { early: 0, perfect: 0, late: 0 };
-    this.lastTiming = null;      // { label, offset (-1..+1), color, timer }
+    this.lastTiming = null;
     this.lastEvent = "RALLY!";
     this.eventColor = "#f8fafc";
     this.eventTimer = 0;
@@ -103,7 +99,6 @@ export class PongGame {
     this.hitstop = 0;
     this.bounces = [];
     this.sparks = [];
-    this.crowdCheer = 0;
     this.t = 0;
   }
 
@@ -127,10 +122,10 @@ export class PongGame {
     this.serveSide = side;
     const dir = side === "P1" ? 1 : -1;
     const p = side === "P1" ? this.p1 : this.p2;
-    this.ball.x = Math.max(-0.85, Math.min(0.85, p.x * 0.7));
+    this.ball.x = Math.max(-0.80, Math.min(0.80, p.x * 0.7));
     this.ball.y = 0.58;
-    this.ball.z = dir * -1.45;
-    this.ball.vx = (Math.random() - 0.5) * 0.75;
+    this.ball.z = dir * -1.40;
+    this.ball.vx = (Math.random() - 0.5) * 0.72;
     this.ball.vy = 1.65;
     this.ball.vz = dir * 4.25;
     this.ball.spinX = 0;
@@ -150,12 +145,11 @@ export class PongGame {
     if (winner === "P1") this.p1.score++;
     else this.p2.score++;
     this.lastEvent = reason ? `${winner} PT · ${reason}` : `${winner} POINT!`;
-    this.eventColor = winner === "P1" ? "#f472b6" : "#38bdf8";
-    this.eventTimer = 1.25;
+    this.eventColor = winner === "P1" ? "#fb7185" : "#38bdf8";
+    this.eventTimer = 1.2;
     this.serveSide = winner;
-    this.serveTimer = 0.82;
+    this.serveTimer = 0.80;
     this.ball.trail = [];
-    this.crowdCheer = 1.0;
     this.rally = 0;
   }
 
@@ -174,14 +168,13 @@ export class PongGame {
     let targetY = p.y;
     if (inp.hasHand && Number.isFinite(inp.hx)) {
       const mx = isP2 ? (0.5 - inp.hx) : (inp.hx - 0.5);
-      targetX = Math.max(-HALF_W - 0.25, Math.min(HALF_W + 0.25, mx * 3.1));
+      targetX = Math.max(-HALF_W - 0.25, Math.min(HALF_W + 0.25, mx * 3.0));
       targetY = Math.max(0.14, Math.min(0.95, 0.98 - (inp.hy ?? 0.5) * 1.1));
     } else if (Number.isFinite(inp.moveX) || Number.isFinite(inp.moveY)) {
       targetX = Math.max(-HALF_W - 0.25, Math.min(HALF_W + 0.25, p.x + (inp.moveX || 0) * 2.9 * clampDt));
       targetY = Math.max(0.14, Math.min(0.95, p.y + (inp.moveY || 0) * 1.9 * clampDt));
     }
 
-    // Wii-Sports-style magnetic assist toward incoming ball (scales smoothly by ASSIST/BALANCED/PRO!)
     if (incoming && cfg.magnet > 0) {
       const ballX = Math.max(-HALF_W - 0.15, Math.min(HALF_W + 0.15, this.ball.x));
       const ballY = Math.max(0.16, Math.min(0.88, this.ball.y + 0.02));
@@ -193,7 +186,6 @@ export class PongGame {
     p.x += (targetX - p.x) * alpha;
     p.y += (targetY - p.y) * alpha;
 
-    // Guard #1: zero out velocity spike on the very first frame after a dropped MediaPipe detection
     if (p.hasHand && !wasHand) {
       p.vx = 0;
       p.vy = 0;
@@ -202,7 +194,6 @@ export class PongGame {
       p.vy = (p.y - p.prevY) / clampDt;
     }
 
-    // Guard #2: freeze tiltDeg if caller flags edge-on foreshortening (prevents random chop whips!)
     if (!inp.tiltFrozen) {
       const rawTilt = Number.isFinite(inp.tiltDeg) ? inp.tiltDeg : 0;
       p.tiltDeg += (Math.max(-60, Math.min(60, rawTilt)) - p.tiltDeg) * Math.min(1, clampDt * 14);
@@ -210,9 +201,8 @@ export class PongGame {
 
     if (p.swingFlash > 0) p.swingFlash = Math.max(0, p.swingFlash - clampDt);
 
-    // Record motion-blur afterimage on fast swings
     if (Math.hypot(p.vx, p.vy) > 1.35 || p.swingFlash > 0.05) {
-      p.ghosts.push({ x: p.x, y: p.y, tiltDeg: p.tiltDeg, life: 0.16 });
+      p.ghosts.push({ x: p.x, y: p.y, tiltDeg: p.tiltDeg, life: 0.15 });
       if (p.ghosts.length > 5) p.ghosts.shift();
     }
     for (let i = p.ghosts.length - 1; i >= 0; i--) {
@@ -237,20 +227,11 @@ export class PongGame {
     p.hasHand = false;
     p.sign = "AI";
     if (p.swingFlash > 0) p.swingFlash = Math.max(0, p.swingFlash - dt);
-    if (Math.hypot(p.vx, p.vy) > 1.3) {
-      p.ghosts.push({ x: p.x, y: p.y, tiltDeg: p.tiltDeg, life: 0.14 });
-      if (p.ghosts.length > 4) p.ghosts.shift();
-    }
-    for (let i = p.ghosts.length - 1; i >= 0; i--) {
-      p.ghosts[i].life -= dt;
-      if (p.ghosts[i].life <= 0) p.ghosts.splice(i, 1);
-    }
   }
 
   _evaluateTiming(p, zAtHit, dirToOpponent) {
-    // Positive = early (closer to net), Negative = late (past paddle center)
     const offsetRaw = (zAtHit - p.z) * dirToOpponent;
-    const norm = Math.max(-1, Math.min(1, offsetRaw / 0.30));
+    const norm = Math.max(-1, Math.min(1, offsetRaw / 0.28));
     let label = "PERFECT!";
     let color = "#4ade80";
     if (Math.abs(offsetRaw) <= 0.11) {
@@ -294,11 +275,10 @@ export class PongGame {
       b.spinY = 4.2;
       b.shotType = "SMASH!";
       this.smashes++;
-      this.shake = 8;
-      this.hitstop = 0.048;
+      this.shake = 7;
+      this.hitstop = 0.045;
       sparkCol = "#fb923c";
       this._spawnSparks(b.x, b.y, b.z, "#fef08a", 18, 1.45);
-      this.crowdCheer = Math.max(this.crowdCheer, 0.7);
     } else if (isSlice) {
       b.vy = 2.65;
       b.spinY = -3.4;
@@ -311,7 +291,7 @@ export class PongGame {
       b.spinY = 1.6;
       b.shotType = Math.abs(p.tiltDeg) > 18 ? "CURVE" : "DRIVE";
       this.drives++;
-      sparkCol = isPerfect ? "#4ade80" : "#38bdf8";
+      sparkCol = isPerfect ? "#4ade80" : "#e2e8f0";
       this._spawnSparks(b.x, b.y, b.z, sparkCol, isPerfect ? 14 : 8, isPerfect ? 1.15 : 0.8);
     }
     b.spinX = isAI ? 0 : Math.max(-4.5, Math.min(4.5, p.vx * 0.8 + Math.sin(tiltRad) * 2.8));
@@ -321,7 +301,6 @@ export class PongGame {
     p.swingFlash = 0.24;
     this.rally++;
     if (this.rally > this.maxRally) this.maxRally = this.rally;
-    if (this.rally >= 5) this.crowdCheer = Math.max(this.crowdCheer, 0.45);
 
     this.lastEvent = isAI ? `AI ${b.shotType}` : `${timingLabel} · ${b.shotType}`;
     this.eventColor = isSmash ? "#fb923c" : (isPerfect ? "#4ade80" : (timingLabel === "EARLY" ? "#38bdf8" : (timingLabel === "LATE" ? "#fb7185" : "#f8fafc")));
@@ -337,7 +316,6 @@ export class PongGame {
     this.twoP = twoP;
     const dt = Math.min(0.05, Math.max(0.001, p1Input.dt || p2Input.dt || 1 / 60));
     this.t += dt;
-    if (this.crowdCheer > 0) this.crowdCheer = Math.max(0, this.crowdCheer - dt * 0.8);
 
     this._updatePaddleFromInput(this.p1, p1Input, dt, false);
     if (twoP) this._updatePaddleFromInput(this.p2, p2Input, dt, true);
@@ -386,6 +364,9 @@ export class PongGame {
     const steps = 2;
     const subDt = dt / steps;
     const b = this.ball;
+    const p1ActiveSwing = !!(p1Input.smash || p1Input.slice || Math.hypot(this.p1.vx, this.p1.vy) > 1.8);
+    const p2ActiveSwing = !!(p2Input.smash || p2Input.slice || Math.hypot(this.p2.vx, this.p2.vy) > 1.8);
+
     for (let s = 0; s < steps; s++) {
       const prevZ = b.z;
       const prevY = b.y;
@@ -402,8 +383,8 @@ export class PongGame {
         b.vy = Math.abs(b.vy) * 0.86;
         b.vz *= b.spinY < -1 ? 0.90 : 0.99;
         b.bouncedThisSide = true;
-        this.bounces.push({ x: b.x, z: b.z, r: 0.05, life: 0.42, maxLife: 0.42, col: "#ffffff" });
-        this._spawnSparks(b.x, 0.03, b.z, "#e0f2fe", 5, 0.55);
+        this.bounces.push({ x: b.x, z: b.z, r: 0.05, life: 0.42, maxLife: 0.42, col: "#f8fafc" });
+        this._spawnSparks(b.x, 0.03, b.z, "#f8fafc", 5, 0.55);
       }
 
       // Net collision
@@ -418,24 +399,20 @@ export class PongGame {
         }
       }
 
-      // Swept-Z P1 hit with assist timing buffer (prevents late/early misses in ASSIST/BALANCED!)
-      const p1Front = this.p1.z + cfg.zBuf;
-      const p1Back = this.p1.z - cfg.zBuf;
-      const p1Crossed = b.vz < 0 && prevZ >= p1Back && b.z <= p1Front;
-      if (p1Crossed && Math.abs(b.x - this.p1.x) <= hitRX && Math.abs(b.y - this.p1.y) <= hitRY) {
+      // Real timing fix: in ASSIST/BALANCED, only trigger early (z > p.z + 0.08) on an active swing;
+      // otherwise let the ball travel into the PERFECT sweet spot (~p.z) before auto-returning!
+      const p1Sweet = b.vz < 0 && prevZ >= this.p1.z - cfg.zBuf && b.z <= this.p1.z + (p1ActiveSwing ? cfg.zBuf : 0.08);
+      if (p1Sweet && Math.abs(b.x - this.p1.x) <= hitRX && Math.abs(b.y - this.p1.y) <= hitRY) {
         const hitZ = b.z;
         b.z = this.p1.z + 0.02;
         this._applyPaddleHit(this.p1, 1, p1Input, false, hitZ);
         break;
       }
 
-      // Swept-Z P2 / AI hit
-      const p2Front = this.p2.z - (twoP ? cfg.zBuf : 0.04);
-      const p2Back = this.p2.z + (twoP ? cfg.zBuf : 0.04);
-      const p2Crossed = b.vz > 0 && prevZ <= p2Back && b.z >= p2Front;
+      const p2Sweet = b.vz > 0 && prevZ <= this.p2.z + (twoP ? cfg.zBuf : 0.04) && b.z >= this.p2.z - (twoP ? (p2ActiveSwing ? cfg.zBuf : 0.08) : 0.04);
       const p2RX = twoP ? hitRX : PADDLE_RX * 1.05;
       const p2RY = twoP ? hitRY : PADDLE_RY * 1.05;
-      if (p2Crossed && Math.abs(b.x - this.p2.x) <= p2RX && Math.abs(b.y - this.p2.y) <= p2RY) {
+      if (p2Sweet && Math.abs(b.x - this.p2.x) <= p2RX && Math.abs(b.y - this.p2.y) <= p2RY) {
         const hitZ = b.z;
         b.z = this.p2.z - 0.02;
         this._applyPaddleHit(this.p2, -1, p2Input, !twoP, hitZ);
@@ -455,19 +432,20 @@ export class PongGame {
     const s = side === "P2" ? -1 : 1;
     const lx = wx * s;
     const lz = wz * s;
-    const camY = 1.66;
-    const camZ = -3.88;
+    // Pulled-back elevated 3rd-person camera (like xQc reference): clearly sees BOTH avatars & paddles!
+    const camY = 2.08;
+    const camZ = -5.35;
     const dz = lz - camZ;
     if (dz < 0.25) return null;
     const dy = wy - camY;
-    const pitch = 0.26;
+    const pitch = 0.29;
     const cp = Math.cos(pitch), sp = Math.sin(pitch);
     const ry = dy * cp + dz * sp;
     const rz = -dy * sp + dz * cp;
     if (rz < 0.25) return null;
-    const fov = Math.min(w, h) * 1.15;
+    const fov = Math.min(w, h) * 1.28;
     const sc = fov / rz;
-    return [w * 0.5 + lx * sc, h * 0.56 - ry * sc, sc, rz];
+    return [w * 0.5 + lx * sc, h * 0.52 - ry * sc, sc, rz];
   }
 
   _drawQuad(ctx, pts, fill, stroke = null, lw = 1.5) {
@@ -480,84 +458,89 @@ export class PongGame {
     if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); }
   }
 
-  _drawOpponentAvatar(ctx, opp, w, h, side) {
-    const hip = this._proj(opp.x * 0.72, 0.25, opp.z + (side === "P2" ? -0.45 : 0.45), w, h, side);
-    const head = this._proj(opp.x * 0.72, 0.98, opp.z + (side === "P2" ? -0.45 : 0.45), w, h, side);
-    const hand = this._proj(opp.x, opp.y, opp.z, w, h, side);
-    if (!hip || !head) return;
-    const sr = Math.max(8, head[2] * 0.16);
-    ctx.save();
-    ctx.fillStyle = opp.id === "P2" ? "rgba(14,116,144,0.85)" : "rgba(157,23,77,0.85)";
-    ctx.strokeStyle = "rgba(255,255,255,0.22)";
-    ctx.lineWidth = 2;
-    // Shoulders / torso
-    ctx.beginPath();
-    ctx.roundRect(head[0] - sr * 1.45, head[1] + sr * 0.9, sr * 2.9, Math.max(24, (hip[1] - head[1]) * 0.92), sr * 0.7);
-    ctx.fill();
-    ctx.stroke();
-    // Reaching paddle arm
-    if (hand) {
-      ctx.strokeStyle = opp.id === "P2" ? "#0891b2" : "#be185d";
-      ctx.lineWidth = Math.max(4, sr * 0.52);
-      ctx.lineCap = "round";
-      ctx.beginPath(); ctx.moveTo(head[0] + sr * 0.9, head[1] + sr * 1.4); ctx.lineTo(hand[0], hand[1]); ctx.stroke();
-    }
-    // Head silhouette
-    ctx.fillStyle = "#e2e8f0";
-    ctx.beginPath(); ctx.arc(head[0], head[1], sr, 0, Math.PI * 2); ctx.fill();
-    ctx.restore();
-  }
-
-  _drawPaddle(ctx, p, w, h, side, isNear) {
-    // Motion-blur afterimage ghosts
+  _drawPaddleOnly(ctx, p, w, h, side, isNear) {
     for (const g of p.ghosts) {
       const gc = this._proj(g.x, g.y, p.z, w, h, side);
       if (!gc) continue;
-      const rad = Math.max(9, gc[2] * 0.22);
+      const rad = Math.max(8, gc[2] * 0.16);
       ctx.save();
       ctx.translate(gc[0], gc[1]);
       ctx.rotate(((side === "P2" ? -g.tiltDeg : g.tiltDeg) * Math.PI) / 180);
-      ctx.globalAlpha = Math.max(0, (g.life / 0.16) * 0.28);
+      ctx.globalAlpha = Math.max(0, (g.life / 0.15) * 0.30);
       ctx.fillStyle = p.color;
-      ctx.beginPath(); ctx.ellipse(0, 0, rad * 1.08, rad * 0.94, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(0, 0, rad * 1.05, rad * 0.92, 0, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
-    }
-
-    // Contact shadow on table below near paddle for crisp spatial anchoring
-    if (Math.abs(p.x) <= HALF_W + 0.1) {
-      const psh = this._proj(p.x, 0.004, Math.max(-HALF_L + 0.05, Math.min(HALF_L - 0.05, p.z)), w, h, side);
-      if (psh) {
-        ctx.save();
-        ctx.fillStyle = "rgba(15,23,42,0.28)";
-        ctx.beginPath(); ctx.ellipse(psh[0], psh[1], Math.max(8, psh[2] * 0.16), Math.max(3, psh[2] * 0.05), 0, 0, Math.PI * 2); ctx.fill();
-        ctx.restore();
-      }
     }
 
     const c = this._proj(p.x, p.y, p.z, w, h, side);
     if (!c) return;
     const [sx, sy, sc] = c;
-    const rad = Math.max(11, sc * 0.22);
+    const rad = Math.max(10, sc * 0.17);
     const tiltRad = ((side === "P2" ? -p.tiltDeg : p.tiltDeg) * Math.PI) / 180;
     ctx.save();
     ctx.translate(sx, sy);
     ctx.rotate(tiltRad);
-    // Flared wooden handle
+    // Flared wood handle
     ctx.fillStyle = "#b45309";
     ctx.strokeStyle = "#451a03";
-    ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.roundRect(-rad * 0.20, rad * 0.72, rad * 0.40, rad * 0.96, rad * 0.14); ctx.fill(); ctx.stroke();
-    // Paddle rubber face + gloss highlight
+    ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.roundRect(-rad * 0.22, rad * 0.72, rad * 0.44, rad * 0.95, rad * 0.14); ctx.fill(); ctx.stroke();
+    // Bright crisp paddle face (clearly visible on both sides!)
     ctx.fillStyle = p.swingFlash > 0 ? "#ffffff" : p.color;
-    ctx.strokeStyle = isNear ? "#0f172a" : "rgba(15,23,42,0.65)";
-    ctx.lineWidth = isNear ? 2.6 : 1.6;
-    ctx.globalAlpha = isNear ? 0.80 : 0.96;
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = isNear ? 2.2 : 1.6;
     ctx.beginPath(); ctx.ellipse(0, 0, rad * 1.08, rad * 0.94, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    const sheen = ctx.createRadialGradient(-rad * 0.3, -rad * 0.35, 1, 0, 0, rad * 1.1);
-    sheen.addColorStop(0, "rgba(255,255,255,0.45)");
-    sheen.addColorStop(1, "rgba(255,255,255,0)");
-    ctx.fillStyle = sheen;
-    ctx.beginPath(); ctx.ellipse(0, 0, rad * 1.06, rad * 0.92, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
+  _drawPlayerAvatar(ctx, p, w, h, side, isNear) {
+    const dir = isNear ? -1 : 1;
+    const bodyZ = p.z + dir * (side === "P2" ? -0.52 : 0.52);
+    const bodyX = p.x * 0.76 + (isNear ? -0.22 : 0.14);
+    const foot = this._proj(bodyX, -0.75, bodyZ, w, h, side);
+    const hip = this._proj(bodyX, 0.02, bodyZ, w, h, side);
+    const chest = this._proj(bodyX, 0.62, bodyZ, w, h, side);
+    const head = this._proj(bodyX, 0.92, bodyZ, w, h, side);
+    const hand = this._proj(p.x, p.y, p.z, w, h, side);
+    if (!hip || !chest || !head) return;
+
+    const sr = Math.max(9, head[2] * 0.16);
+    ctx.save();
+    // Grounded contact shadow under avatar
+    if (foot) {
+      ctx.fillStyle = "rgba(0,0,0,0.42)";
+      ctx.beginPath(); ctx.ellipse(foot[0], foot[1], sr * 1.6, sr * 0.5, 0, 0, Math.PI * 2); ctx.fill();
+    }
+    // Legs
+    if (foot) {
+      ctx.strokeStyle = "#1e293b"; ctx.lineWidth = Math.max(5, sr * 0.58); ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(hip[0] - sr * 0.5, hip[1]); ctx.lineTo(foot[0] - sr * 0.65, foot[1]); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(hip[0] + sr * 0.5, hip[1]); ctx.lineTo(foot[0] + sr * 0.65, foot[1]); ctx.stroke();
+    }
+    // Torso / shirt (slight translucency on near player so table never hides behind torso!)
+    ctx.globalAlpha = isNear ? 0.90 : 0.98;
+    ctx.fillStyle = p.shirtCol;
+    ctx.strokeStyle = isNear ? "rgba(255,255,255,0.28)" : "rgba(15,23,42,0.35)";
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.roundRect(chest[0] - sr * 1.25, chest[1] - sr * 0.25, sr * 2.5, Math.max(24, hip[1] - chest[1] + sr * 0.5), sr * 0.65);
+    ctx.fill(); ctx.stroke();
+    // Paddle arm reaching directly to the paddle!
+    if (hand) {
+      const shX = chest[0] + (isNear ? sr * 0.95 : -sr * 0.95);
+      const shY = chest[1] + sr * 0.2;
+      ctx.strokeStyle = p.shirtCol;
+      ctx.lineWidth = Math.max(5, sr * 0.48);
+      ctx.lineCap = "round";
+      ctx.beginPath(); ctx.moveTo(shX, shY); ctx.lineTo(hand[0], hand[1]); ctx.stroke();
+      ctx.fillStyle = "#fde68a";
+      ctx.beginPath(); ctx.arc(hand[0], hand[1], Math.max(4, sr * 0.32), 0, Math.PI * 2); ctx.fill();
+    }
+    // Head + hair cap
+    ctx.fillStyle = "#f1c27d";
+    ctx.beginPath(); ctx.arc(head[0], head[1], sr * 0.92, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = p.hairCol;
+    ctx.beginPath(); ctx.arc(head[0], head[1] - sr * 0.10, sr * 0.96, isNear ? 0 : Math.PI, isNear ? Math.PI * 2 : 0); ctx.fill();
     ctx.restore();
   }
 
@@ -571,109 +554,66 @@ export class PongGame {
     ctx.beginPath(); ctx.rect(vx, 0, vw, h); ctx.clip();
     ctx.translate(vx + shx, shy);
 
-    // 1. Studio Broadcast Arena Backdrop
+    // 1. Sleek matte obsidian studio floor & dark arena walls (clean xQc reference vibe!)
     const bg = ctx.createLinearGradient(0, 0, 0, h);
-    bg.addColorStop(0, "#070b14");
-    bg.addColorStop(0.38, "#0f172a");
-    bg.addColorStop(0.46, "#0d9488");
-    bg.addColorStop(1, "#0f5132");
+    bg.addColorStop(0, "#0b0f17");
+    bg.addColorStop(0.32, "#171c26");
+    bg.addColorStop(0.36, "#2c313b");
+    bg.addColorStop(1, "#1e232b");
     ctx.fillStyle = bg;
     ctx.fillRect(-16, -16, vw + 32, h + 32);
 
-    // Animated arena crowd silhouettes
-    const wallTop = this._proj(-5.0, 1.35, HALF_L + 3.2, vw, h, side);
-    const wallBot = this._proj(5.0, -0.35, HALF_L + 3.2, vw, h, side);
-    if (wallTop && wallBot) {
-      for (const c of this.crowd) {
-        const bob = Math.sin(this.t * (2.2 + this.crowdCheer * 5.0) + c.phase) * (0.04 + this.crowdCheer * 0.14);
-        const cp = this._proj(c.x, 0.35 + c.row * 0.42 + bob, HALF_L + 2.8 + c.row * 0.6, vw, h, side);
-        if (!cp) continue;
-        const r = Math.max(8, cp[2] * 0.26);
-        ctx.fillStyle = c.col;
-        ctx.beginPath(); ctx.arc(cp[0], cp[1], r * 0.65, 0, Math.PI * 2); ctx.fill();
-        ctx.beginPath(); ctx.roundRect(cp[0] - r, cp[1] + r * 0.4, r * 2, r * 2.2, r * 0.4); ctx.fill();
-      }
-    }
-
-    // Glowing LED Arena Ribbon Board (pulses with rally heat & shot type!)
-    const ledCol = this.ball.shotType === "SMASH!" ? "#fb923c" : (this.rally >= 4 ? "#f472b6" : "#38bdf8");
-    const ledPts = [
-      this._proj(-4.6, 0.25, HALF_L + 2.2, vw, h, side),
-      this._proj(4.6, 0.25, HALF_L + 2.2, vw, h, side),
-      this._proj(4.6, -0.02, HALF_L + 2.2, vw, h, side),
-      this._proj(-4.6, -0.02, HALF_L + 2.2, vw, h, side),
+    // Glowing crimson court boundary box on the floor
+    const courtPts = [
+      this._proj(-2.65, -0.74, -3.55, vw, h, side),
+      this._proj(2.65, -0.74, -3.55, vw, h, side),
+      this._proj(2.65, -0.74, 3.55, vw, h, side),
+      this._proj(-2.65, -0.74, 3.55, vw, h, side),
     ];
-    this._drawQuad(ctx, ledPts, "#0f172a", ledCol, 2.2);
-    if (ledPts[0] && ledPts[1]) {
-      ctx.font = "900 10px ui-monospace, monospace";
-      ctx.textAlign = "center";
-      ctx.fillStyle = ledCol;
-      const mx = (ledPts[0][0] + ledPts[1][0]) * 0.5;
-      const my = (ledPts[0][1] + ledPts[2][1]) * 0.5 + 3;
-      ctx.fillText(`PONGMASTER 3D  ·  RALLY ${this.rally}  ·  ${ASSIST_MODES[this.assistLevel].label}`, mx, my);
-    }
+    this._drawQuad(ctx, courtPts, "rgba(15,19,26,0.45)", "#e11d48", 2.8);
 
-    // Volumetric overhead studio spotlight cone
-    const cone = ctx.createRadialGradient(vw * 0.5, h * 0.46, 10, vw * 0.5, h * 0.46, vw * 0.52);
-    cone.addColorStop(0, "rgba(255,255,255,0.22)");
-    cone.addColorStop(0.55, "rgba(56,189,248,0.06)");
-    cone.addColorStop(1, "rgba(0,0,0,0)");
-    ctx.fillStyle = cone;
+    // Soft overhead studio light pool
+    const pool = ctx.createRadialGradient(vw * 0.5, h * 0.50, 12, vw * 0.5, h * 0.50, vw * 0.45);
+    pool.addColorStop(0, "rgba(255,255,255,0.12)");
+    pool.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = pool;
     ctx.fillRect(0, 0, vw, h);
 
-    // 2. Floor court shadow beneath table
+    // 2. Floor shadow & steel legs under table
     const fsh = [
-      this._proj(-HALF_W - 0.15, -0.75, -HALF_L, vw, h, side),
-      this._proj(HALF_W + 0.15, -0.75, -HALF_L, vw, h, side),
-      this._proj(HALF_W + 0.15, -0.75, HALF_L + 0.15, vw, h, side),
-      this._proj(-HALF_W - 0.15, -0.75, HALF_L + 0.15, vw, h, side),
+      this._proj(-HALF_W - 0.12, -0.74, -HALF_L, vw, h, side),
+      this._proj(HALF_W + 0.12, -0.74, -HALF_L, vw, h, side),
+      this._proj(HALF_W + 0.12, -0.74, HALF_L + 0.12, vw, h, side),
+      this._proj(-HALF_W - 0.12, -0.74, HALF_L + 0.12, vw, h, side),
     ];
-    this._drawQuad(ctx, fsh, "rgba(0,0,0,0.42)");
+    this._drawQuad(ctx, fsh, "rgba(0,0,0,0.48)");
 
-    // Steel A-frame legs
-    const legPairs = [
-      [-HALF_W + 0.22, HALF_L - 0.25], [HALF_W - 0.22, HALF_L - 0.25],
-      [-HALF_W + 0.22, -HALF_L + 0.25], [HALF_W - 0.22, -HALF_L + 0.25],
-    ];
-    ctx.strokeStyle = "#1e293b"; ctx.lineWidth = 6;
-    for (const [lx, lz] of legPairs) {
-      const a = this._proj(lx, -0.08, lz, vw, h, side);
-      const b = this._proj(lx, -0.75, lz, vw, h, side);
+    ctx.strokeStyle = "#0f172a"; ctx.lineWidth = 5;
+    for (const [lx, lz] of [[-HALF_W + 0.2, HALF_L - 0.25], [HALF_W - 0.2, HALF_L - 0.25], [-HALF_W + 0.2, -HALF_L + 0.25], [HALF_W - 0.2, -HALF_L + 0.25]]) {
+      const a = this._proj(lx, -0.06, lz, vw, h, side);
+      const b = this._proj(lx, -0.74, lz, vw, h, side);
       if (a && b) { ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); }
     }
 
-    // 3. Beveled Table Apron / Skirt + Glossy Tournament Blue Surface
+    // 3. Matte charcoal-slate tournament table with crisp glowing RED edges!
     const apron = [
       this._proj(-HALF_W, 0, -HALF_L, vw, h, side),
       this._proj(HALF_W, 0, -HALF_L, vw, h, side),
-      this._proj(HALF_W, -0.09, -HALF_L, vw, h, side),
-      this._proj(-HALF_W, -0.09, -HALF_L, vw, h, side),
+      this._proj(HALF_W, -0.08, -HALF_L, vw, h, side),
+      this._proj(-HALF_W, -0.08, -HALF_L, vw, h, side),
     ];
-    this._drawQuad(ctx, apron, "#0f172a");
+    this._drawQuad(ctx, apron, "#090d14", "#e11d48", 1.5);
 
     const c1 = this._proj(-HALF_W, 0, -HALF_L, vw, h, side);
     const c2 = this._proj(HALF_W, 0, -HALF_L, vw, h, side);
     const c3 = this._proj(HALF_W, 0, HALF_L, vw, h, side);
     const c4 = this._proj(-HALF_W, 0, HALF_L, vw, h, side);
-    const tblGrad = ctx.createLinearGradient(0, c3 ? c3[1] : h * 0.4, 0, c1 ? c1[1] : h * 0.9);
-    tblGrad.addColorStop(0, "#1e40af");
-    tblGrad.addColorStop(0.5, "#1d4ed8");
-    tblGrad.addColorStop(1, "#2563eb");
-    this._drawQuad(ctx, [c1, c2, c3, c4], tblGrad, "#ffffff", 3);
-
-    // Subtle specular sheen across the glossy table surface
-    const sheenPts = [
-      this._proj(-HALF_W * 0.55, 0.001, -HALF_L * 0.85, vw, h, side),
-      this._proj(HALF_W * 0.55, 0.001, -HALF_L * 0.85, vw, h, side),
-      this._proj(HALF_W * 0.35, 0.001, HALF_L * 0.85, vw, h, side),
-      this._proj(-HALF_W * 0.35, 0.001, HALF_L * 0.85, vw, h, side),
-    ];
-    this._drawQuad(ctx, sheenPts, "rgba(255,255,255,0.08)");
+    this._drawQuad(ctx, [c1, c2, c3, c4], "#151a24", "#e11d48", 3.2);
 
     const ml1 = this._proj(0, 0.002, -HALF_L, vw, h, side);
     const ml2 = this._proj(0, 0.002, HALF_L, vw, h, side);
     if (ml1 && ml2) {
-      ctx.strokeStyle = "rgba(255,255,255,0.88)"; ctx.lineWidth = 2;
+      ctx.strokeStyle = "rgba(255,255,255,0.55)"; ctx.lineWidth = 1.6;
       ctx.beginPath(); ctx.moveTo(ml1[0], ml1[1]); ctx.lineTo(ml2[0], ml2[1]); ctx.stroke();
     }
 
@@ -685,31 +625,31 @@ export class PongGame {
       ctx.save();
       ctx.strokeStyle = bn.col;
       ctx.globalAlpha = al;
-      ctx.lineWidth = 2.6;
+      ctx.lineWidth = 2.4;
       ctx.beginPath(); ctx.ellipse(bp[0], bp[1], bn.r * bp[2], bn.r * bp[2] * 0.42, 0, 0, Math.PI * 2); ctx.stroke();
       ctx.restore();
     }
 
-    // 4. Opponent Silhouette + Far Paddle
-    this._drawOpponentAvatar(ctx, opp, vw, h, side);
-    this._drawPaddle(ctx, opp, vw, h, side, false);
+    // 4. Far Player Avatar & Paddle
+    this._drawPlayerAvatar(ctx, opp, vw, h, side, false);
+    this._drawPaddleOnly(ctx, opp, vw, h, side, false);
 
-    // 5. Cross-hatched Mesh Net + Posts + White Top Tape
+    // 5. Crisp translucent mesh net + white top tape
     const n1 = this._proj(-HALF_W - 0.14, 0, 0, vw, h, side);
     const n2 = this._proj(HALF_W + 0.14, 0, 0, vw, h, side);
     const n3 = this._proj(HALF_W + 0.14, NET_H, 0, vw, h, side);
     const n4 = this._proj(-HALF_W - 0.14, NET_H, 0, vw, h, side);
-    this._drawQuad(ctx, [n1, n2, n3, n4], "rgba(248,250,252,0.22)", "#cbd5e1", 1.5);
+    this._drawQuad(ctx, [n1, n2, n3, n4], "rgba(248,250,252,0.18)", "#e2e8f0", 1.4);
     if (n1 && n2 && n3 && n4) {
-      ctx.strokeStyle = "rgba(255,255,255,0.34)"; ctx.lineWidth = 1;
-      for (let k = 1; k < 16; k++) {
-        const f = k / 16;
+      ctx.strokeStyle = "rgba(255,255,255,0.28)"; ctx.lineWidth = 1;
+      for (let k = 1; k < 14; k++) {
+        const f = k / 14;
         ctx.beginPath();
         ctx.moveTo(n1[0] + (n2[0] - n1[0]) * f, n1[1] + (n2[1] - n1[1]) * f);
         ctx.lineTo(n4[0] + (n3[0] - n4[0]) * f, n4[1] + (n3[1] - n4[1]) * f);
         ctx.stroke();
       }
-      ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 3.5;
+      ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.moveTo(n4[0], n4[1]); ctx.lineTo(n3[0], n3[1]); ctx.stroke();
     }
 
@@ -719,58 +659,59 @@ export class PongGame {
       const sh = this._proj(b.x, 0.005, b.z, vw, h, side);
       if (sh) {
         const sScale = Math.max(0.35, 1 - Math.max(0, b.y) * 0.65);
-        ctx.fillStyle = "rgba(15,23,42,0.52)";
-        ctx.beginPath(); ctx.ellipse(sh[0], sh[1], Math.max(4, BALL_R * sh[2] * 1.15 * sScale), Math.max(2, BALL_R * sh[2] * 0.45 * sScale), 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "rgba(0,0,0,0.55)";
+        ctx.beginPath(); ctx.ellipse(sh[0], sh[1], Math.max(4, BALL_R * sh[2] * 1.2 * sScale), Math.max(2, BALL_R * sh[2] * 0.48 * sScale), 0, 0, Math.PI * 2); ctx.fill();
       }
     }
 
-    // 7. Tapered ball trail colored by shot type
-    const trailCol = b.shotType === "SMASH!" ? "#fb923c" : b.shotType === "SLICE" ? "#4ade80" : "#38bdf8";
+    // 7. Tapered ball trail
+    const trailCol = b.shotType === "SMASH!" ? "#fb923c" : b.shotType === "SLICE" ? "#4ade80" : "#e2e8f0";
     for (let i = 1; i < b.trail.length; i++) {
       const a = this._proj(b.trail[i - 1].x, b.trail[i - 1].y, b.trail[i - 1].z, vw, h, side);
       const c = this._proj(b.trail[i].x, b.trail[i].y, b.trail[i].z, vw, h, side);
       if (!a || !c) continue;
       const t = i / b.trail.length;
       ctx.strokeStyle = trailCol;
-      ctx.globalAlpha = t * 0.78;
+      ctx.globalAlpha = t * 0.80;
       ctx.lineWidth = Math.max(1.5, BALL_R * c[2] * 1.3 * t);
       ctx.lineCap = "round";
       ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(c[0], c[1]); ctx.stroke();
     }
     ctx.globalAlpha = 1;
 
-    // 8. Impact Sparks
+    // 8. Sparks
     for (const sp of this.sparks) {
       const pp = this._proj(sp.x, sp.y, sp.z, vw, h, side);
       if (!pp) continue;
       const al = Math.max(0, sp.life / sp.maxLife);
       ctx.fillStyle = sp.col;
       ctx.globalAlpha = al;
-      ctx.beginPath(); ctx.arc(pp[0], pp[1], Math.max(2, pp[2] * 0.025 * al), 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(pp[0], pp[1], Math.max(2, pp[2] * 0.024 * al), 0, Math.PI * 2); ctx.fill();
     }
     ctx.globalAlpha = 1;
 
-    // 9. Ball sphere with warm glow on smash
+    // 9. Ball
     const bp = this._proj(b.x, b.y, b.z, vw, h, side);
     if (bp) {
       const br = Math.max(5.5, BALL_R * bp[2]);
       if (b.shotType === "SMASH!") {
-        ctx.fillStyle = "rgba(251,146,60,0.38)";
-        ctx.beginPath(); ctx.arc(bp[0], bp[1], br * 1.85, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "rgba(251,146,60,0.40)";
+        ctx.beginPath(); ctx.arc(bp[0], bp[1], br * 1.9, 0, Math.PI * 2); ctx.fill();
       }
       ctx.fillStyle = b.shotType === "SMASH!" ? "#fef08a" : "#ffffff";
       ctx.strokeStyle = "#0f172a"; ctx.lineWidth = 1.2;
       ctx.beginPath(); ctx.arc(bp[0], bp[1], br, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     }
 
-    // 10. Near (translucent) paddle
-    this._drawPaddle(ctx, me, vw, h, side, true);
+    // 10. Near Player Avatar & Red Paddle (clearly visible at bottom-center, zero clipping!)
+    this._drawPlayerAvatar(ctx, me, vw, h, side, true);
+    this._drawPaddleOnly(ctx, me, vw, h, side, true);
 
-    // 11. Broadcast Scoreboard & Assist Badge
+    // 11. Broadcast Scoreboard
     const aCfg = ASSIST_MODES[this.assistLevel];
     if (split) {
       drawSplitBadge(ctx, 14, 14, me.id, me.color);
-      ctx.fillStyle = "rgba(15,23,42,0.82)";
+      ctx.fillStyle = "rgba(15,23,42,0.84)";
       ctx.strokeStyle = "rgba(255,255,255,0.22)";
       ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.roundRect(58, 12, Math.min(vw - 74, 240), 26, 8); ctx.fill(); ctx.stroke();
@@ -780,7 +721,7 @@ export class PongGame {
       ctx.fillText(`P1 ${this.p1.score}-${this.p2.score} P2 · R${this.rally} · ${aCfg.label}`, 68, 29);
     } else {
       const bw = Math.min(vw - 380, 520);
-      ctx.fillStyle = "rgba(15,23,42,0.86)";
+      ctx.fillStyle = "rgba(15,23,42,0.88)";
       ctx.strokeStyle = aCfg.color;
       ctx.lineWidth = 1.6;
       ctx.beginPath(); ctx.roundRect(vw * 0.5 - bw * 0.5, 14, bw, 42, 12); ctx.fill(); ctx.stroke();
@@ -793,40 +734,39 @@ export class PongGame {
       ctx.fillText("T=Assist Mode · Tilt=Angle/Spin · Fast/👊=Smash · BACK=Slice · Space=Serve", vw * 0.5, 47);
     }
 
-    // 12. Wii-Style Timing Sweet-Spot Bar (bottom-center)
+    // 12. Timing Sweet-Spot Bar tucked cleanly in bottom-left so it NEVER covers your avatar/paddle!
     if (!split && this.lastTiming) {
-      const tw = 220, th = 10, tx = vw * 0.5 - tw * 0.5, ty = h - 38;
+      const tw = 190, th = 9, tx = 20, ty = h - 32;
       ctx.save();
-      ctx.globalAlpha = Math.max(0.28, Math.min(1, this.lastTiming.timer * 1.4));
-      ctx.fillStyle = "rgba(15,23,42,0.82)";
-      ctx.beginPath(); ctx.roundRect(tx - 16, ty - 20, tw + 32, 38, 9); ctx.fill();
-      ctx.font = "800 9px ui-monospace, monospace";
+      ctx.globalAlpha = Math.max(0.32, Math.min(1, this.lastTiming.timer * 1.4));
+      ctx.fillStyle = "rgba(15,23,42,0.86)";
+      ctx.strokeStyle = "rgba(255,255,255,0.18)";
+      ctx.beginPath(); ctx.roundRect(tx - 10, ty - 20, tw + 20, 36, 9); ctx.fill(); ctx.stroke();
+      ctx.font = "800 8.5px ui-monospace, monospace";
       ctx.textAlign = "left"; ctx.fillStyle = "#38bdf8"; ctx.fillText("EARLY", tx, ty - 7);
-      ctx.textAlign = "center"; ctx.fillStyle = "#4ade80"; ctx.fillText("PERFECT", vw * 0.5, ty - 7);
+      ctx.textAlign = "center"; ctx.fillStyle = "#4ade80"; ctx.fillText("PERFECT", tx + tw * 0.5, ty - 7);
       ctx.textAlign = "right"; ctx.fillStyle = "#fb7185"; ctx.fillText("LATE", tx + tw, ty - 7);
-      // Track & sweet spot zone
       ctx.fillStyle = "#334155";
       ctx.beginPath(); ctx.roundRect(tx, ty, tw, th, 5); ctx.fill();
-      ctx.fillStyle = "rgba(74,222,128,0.45)";
-      ctx.fillRect(vw * 0.5 - tw * 0.16, ty, tw * 0.32, th);
-      // Hit marker (note: offset > 0 = early = left side)
-      const mx = vw * 0.5 - this.lastTiming.offset * (tw * 0.45);
+      ctx.fillStyle = "rgba(74,222,128,0.48)";
+      ctx.fillRect(tx + tw * 0.34, ty, tw * 0.32, th);
+      const mx = tx + tw * 0.5 - this.lastTiming.offset * (tw * 0.45);
       ctx.fillStyle = this.lastTiming.color;
-      ctx.beginPath(); ctx.arc(mx, ty + th * 0.5, 7, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1.6; ctx.stroke();
+      ctx.beginPath(); ctx.arc(mx, ty + th * 0.5, 6.5, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1.5; ctx.stroke();
       ctx.restore();
     }
 
     // 13. Floating Callout Banner
     if (this.eventTimer > 0) {
-      ctx.font = "900 19px ui-monospace, monospace";
+      ctx.font = "900 18px ui-monospace, monospace";
       ctx.textAlign = "center";
       ctx.fillStyle = this.eventColor;
-      ctx.fillText(this.lastEvent, vw * 0.5, h * 0.22);
+      ctx.fillText(this.lastEvent, vw * 0.5, h * 0.16);
       if (this.ball.speedKmh > 0 && !split) {
-        ctx.font = "700 10.5px ui-monospace, monospace";
+        ctx.font = "700 10px ui-monospace, monospace";
         ctx.fillStyle = "#e2e8f0";
-        ctx.fillText(`${this.ball.speedKmh} km/h · TILT ${Math.round(me.tiltDeg)}°`, vw * 0.5, h * 0.22 + 16);
+        ctx.fillText(`${this.ball.speedKmh} km/h · TILT ${Math.round(me.tiltDeg)}°`, vw * 0.5, h * 0.16 + 15);
       }
     }
 
@@ -839,8 +779,8 @@ export class PongGame {
       this._renderViewport(ctx, "P1", 0, half, h, true);
       this._renderViewport(ctx, "P2", half, w - half, h, true);
       ctx.save();
-      ctx.fillStyle = "#0f172a";
-      ctx.fillRect(half - 2, 0, 4, h);
+      ctx.fillStyle = "#e11d48";
+      ctx.fillRect(half - 1.5, 0, 3, h);
       ctx.restore();
     } else {
       this._renderViewport(ctx, "P1", 0, w, h, false);
