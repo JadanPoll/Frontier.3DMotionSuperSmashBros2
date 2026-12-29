@@ -432,7 +432,7 @@ export class MotionEvaluator {
     const isJumpL = jumpEnter || jumpStay;
 
     const fistEnter = ext < 1.24;
-    const fistStay = prevShape === "FIST" && ext < 1.38;
+    const fistStay = prevShape === "FIST" && ext < 1.30;
     const isFist = !isJumpL && (fistEnter || fistStay);
 
     const starEnter = tier === "full" && ext >= 1.68 && topSpread >= 0.50 && jawGap >= 1.05;
@@ -548,13 +548,13 @@ export class MotionEvaluator {
     // Standard + Full tier: FIST Rotational Flick -> Roll Forward / Roll Backward
     // Opposite-direction rebound debounce (360ms) blocks return-twist double-rolls while letting same-direction rolls chain fast!
     if (activeShape === "FIST") {
-      if (tier !== "compact") {
+      if (tier !== "compact" && ext < 1.22) {
         const lastDir = this.boxState.lastRollDir ?? 0;
         const sinceRoll = now - (this.boxState.lastRollAt ?? -Infinity);
         const allowF = !(lastDir === -1 && sinceRoll < 360);
         const allowB = !(lastDir === 1 && sinceRoll < 360);
-        const stRF = this.boxLatches.roll_f.update(dAng > 0.20 && allowF, Math.abs(dAng) < 0.08, now);
-        const stRB = this.boxLatches.roll_b.update(dAng < -0.20 && allowB, Math.abs(dAng) < 0.08, now);
+        const stRF = this.boxLatches.roll_f.update(dAng > 0.22 && allowF, Math.abs(dAng) < 0.08, now);
+        const stRB = this.boxLatches.roll_b.update(dAng < -0.22 && allowB, Math.abs(dAng) < 0.08, now);
         if (stRF === "fire") {
           this.boxState.lastRollDir = 1;
           this.boxState.lastRollAt = now;

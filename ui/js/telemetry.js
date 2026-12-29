@@ -35,7 +35,7 @@ const pushWin = (st, v) => {
 };
 
 function curVersion() {
-  return (typeof window !== "undefined" && window.SMASH_VERSION) || "6.0.0";
+  return (typeof window !== "undefined" && window.SMASH_VERSION) || "6.0.1";
 }
 
 function emptyBoxing() {
@@ -76,6 +76,10 @@ function emptyStore(prevSummary = null) {
     facing: mkWin(),
     handModes: emptyHandModes(),
     boxing: emptyBoxing(),
+    discs: {
+      race: { frames: 0, twoP: 0, maxMph: 0, lap: 1, bestLap: null, overtakes: 0, boostFrames: 0, signs: {} },
+      explore: { frames: 0, twoP: 0, maxSpd: 0, pals: 0, sprintFrames: 0, signs: {} },
+    },
     events: [],
     logs: [],
   };
@@ -352,6 +356,37 @@ class TelemetryStore {
     this._scheduleSave();
   }
 
+  recordDiscFrame(disc, snap = {}) {
+    if (!this.data.discs) {
+      this.data.discs = {
+        race: { frames: 0, twoP: 0, maxMph: 0, lap: 1, bestLap: null, overtakes: 0, boostFrames: 0, signs: {} },
+        explore: { frames: 0, twoP: 0, maxSpd: 0, pals: 0, sprintFrames: 0, signs: {} },
+      };
+    }
+    const sign = snap.sign && snap.sign !== "KEYS" && snap.sign !== "WAIT P2" ? snap.sign : null;
+    if (disc === "race") {
+      const r = this.data.discs.race;
+      r.frames++;
+      if (snap.twoP) r.twoP++;
+      const mph = Math.round((snap.speed || 0) * 0.012);
+      if (mph > r.maxMph) r.maxMph = mph;
+      if ((snap.lap || 1) > r.lap) r.lap = snap.lap;
+      if (Number.isFinite(snap.bestLap) && (r.bestLap === null || snap.bestLap < r.bestLap)) r.bestLap = Number(snap.bestLap.toFixed(2));
+      if ((snap.overtakes || 0) > r.overtakes) r.overtakes = snap.overtakes;
+      if (snap.boost) r.boostFrames++;
+      if (sign) r.signs[sign] = (r.signs[sign] || 0) + 1;
+    } else if (disc === "explore") {
+      const e = this.data.discs.explore;
+      e.frames++;
+      if (snap.twoP) e.twoP++;
+      if ((snap.speed || 0) > e.maxSpd) e.maxSpd = Number(snap.speed.toFixed(1));
+      if ((snap.pals || 0) > e.pals) e.pals = snap.pals;
+      if (snap.sprint) e.sprintFrames++;
+      if (sign) e.signs[sign] = (e.signs[sign] || 0) + 1;
+    }
+    this._scheduleSave();
+  }
+
   totalFires() {
     return Object.values(this.data.triggers).reduce((a, b) => a + b, 0);
   }
@@ -405,6 +440,16 @@ class TelemetryStore {
     const hm = d.handModes;
     if (hm && ((hm["1P"] || 0) + (hm.P2 || 0) + (hm["2P"] || 0)) > 0) {
       lines.push(`HANDS: 1P=${hm["1P"] || 0} P2=${hm.P2 || 0} 2P=${hm["2P"] || 0} n>=2=${hm.multi || 0} dup=${hm.dupDrop || 0} sw=${hm.switches || 0}`);
+    }
+    if (d.discs?.race?.frames) {
+      const r = d.discs.race;
+      const topS = Object.entries(r.signs || {}).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => `${k}=${v}`).join(" ") || "-";
+      lines.push(`RACE: fr=${r.frames} 2P=${r.twoP} lap=${r.lap} best=${r.bestLap ?? "-"}s max=${r.maxMph}mph pass=${r.overtakes} boost=${r.boostFrames} signs=[${topS}]`);
+    }
+    if (d.discs?.explore?.frames) {
+      const e = d.discs.explore;
+      const topS = Object.entries(e.signs || {}).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => `${k}=${v}`).join(" ") || "-";
+      lines.push(`EXPLORE: fr=${e.frames} 2P=${e.twoP} pals=${e.pals} max=${e.maxSpd} spr=${e.sprintFrames} signs=[${topS}]`);
     }
     const bx = d.boxing;
     if (bx && Object.keys(bx.shapes || {}).length) {

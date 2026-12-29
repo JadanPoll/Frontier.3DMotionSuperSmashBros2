@@ -553,6 +553,15 @@ function renderStage(now) {
     const p2Inp = readGameHand(p2Src, { sign: p2Src ? "P2 HAND" : "WAIT P2" });
     race3d.stepTwo({ dt: 1 / 60, ...p1Inp }, { dt: 1 / 60, ...p2Inp }, twoP);
     race3d.render(ctx, canvas.width, canvas.height, twoP);
+    telemetry.recordDiscFrame("race", {
+      twoP,
+      speed: race3d.p1.speed,
+      lap: Math.max(race3d.p1.lap, twoP ? race3d.p2.lap : 1),
+      bestLap: race3d.p1.bestLap,
+      overtakes: race3d.p1.overtakes + (twoP ? race3d.p2.overtakes : 0),
+      boost: race3d.p1.boostTimer > 0 || race3d.p1.nitro,
+      sign: p1Inp.sign,
+    });
     drawGamePip(p1Inp, twoP ? p2Inp : null, p1Inp.nitro ? "#0284c7" : "#38bdf8");
     ctx.restore();
     return;
@@ -576,6 +585,13 @@ function renderStage(now) {
     const p2Inp = readGameHand(p2Src, { sign: p2Src ? "P2 HAND" : "WAIT P2" });
     loco3d.stepTwo({ dt: 1 / 60, ...p1Inp }, { dt: 1 / 60, ...p2Inp }, twoP);
     loco3d.render(ctx, canvas.width, canvas.height, now, twoP);
+    telemetry.recordDiscFrame("explore", {
+      twoP,
+      speed: loco3d.p1.speed,
+      pals: loco3d.p1.score + (twoP ? loco3d.p2.score : 0),
+      sprint: loco3d.p1.sprinting,
+      sign: p1Inp.sign,
+    });
     drawGamePip(p1Inp, twoP ? p2Inp : null, p1Inp.okActive ? "#22c55e" : "#38bdf8");
     ctx.restore();
     return;
