@@ -607,6 +607,11 @@ function renderStage(now) {
     const p1Base = readGameHand(p1Src, { sign: "KEYS" });
     const p2Base = readGameHand(p2Src, { sign: p2Src ? "P2 HAND" : "WAIT P2" });
     const keyTilt = (locoKeys.has("e") ? 28 : 0) - (locoKeys.has("q") ? 28 : 0);
+    const isTiltFrozen = (inp) => {
+      if (!inp?.srcHand) return false;
+      const w = inp.srcHand[0], m = inp.srcHand[9];
+      return Math.hypot((m.x - w.x), (m.y - w.y)) < 0.06;
+    };
     const p1Inp = {
       dt: 1 / 60,
       hasHand: p1Base.hasHand,
@@ -615,6 +620,7 @@ function renderStage(now) {
       moveX: (locoKeys.has("d") || locoKeys.has("arrowright") ? 1 : 0) - (locoKeys.has("a") || locoKeys.has("arrowleft") ? 1 : 0),
       moveY: (locoKeys.has("w") || locoKeys.has("arrowup") ? 1 : 0) - (locoKeys.has("s") || locoKeys.has("arrowdown") ? 1 : 0),
       tiltDeg: p1Base.hasHand ? p1Base.tiltDeg : keyTilt,
+      tiltFrozen: isTiltFrozen(p1Base),
       smash: p1Base.brake || locoKeys.has(" "),
       slice: p1Base.crouch || locoKeys.has("shift"),
       serve: p1Base.jump || locoKeys.has(" "),
@@ -626,6 +632,7 @@ function renderStage(now) {
       hx: p2Base.srcHand ? (1 - p2Base.srcHand[9].x) : undefined,
       hy: p2Base.srcHand ? p2Base.srcHand[9].y : undefined,
       tiltDeg: p2Base.tiltDeg,
+      tiltFrozen: isTiltFrozen(p2Base),
       smash: p2Base.brake,
       slice: p2Base.crouch,
       serve: p2Base.jump,
@@ -641,6 +648,8 @@ function renderStage(now) {
       smashes: pong3d.smashes,
       slices: pong3d.slices,
       drives: pong3d.drives,
+      timing: pong3d.timingCounts,
+      assist: pong3d.assistLevel,
     });
     drawGamePip(p1Base, twoP ? p2Base : null, "#f472b6");
     ctx.restore();
@@ -1213,7 +1222,12 @@ if ($("dojoCopyBtn")) $("dojoCopyBtn").onclick = async () => {
 };
 window.addEventListener("keydown", (e) => {
   if ((appMode !== "loco3d" && appMode !== "race" && appMode !== "pong") || e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
-  locoKeys.add(e.key.toLowerCase());
+  const k = e.key.toLowerCase();
+  if (appMode === "pong" && k === "t" && !e.repeat) {
+    pong3d.cycleAssist();
+    return;
+  }
+  locoKeys.add(k);
 });
 window.addEventListener("keyup", (e) => locoKeys.delete(e.key.toLowerCase()));
 

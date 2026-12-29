@@ -35,7 +35,7 @@ const pushWin = (st, v) => {
 };
 
 function curVersion() {
-  return (typeof window !== "undefined" && window.SMASH_VERSION) || "6.1.0";
+  return (typeof window !== "undefined" && window.SMASH_VERSION) || "6.2.0";
 }
 
 function emptyBoxing() {
@@ -397,6 +397,12 @@ class TelemetryStore {
       if ((snap.smashes || 0) > p.smashes) p.smashes = snap.smashes;
       if ((snap.slices || 0) > p.slices) p.slices = snap.slices;
       if ((snap.drives || 0) > p.drives) p.drives = snap.drives;
+      if (snap.assist) p.assist = snap.assist;
+      if (snap.timing) {
+        p.early = Math.max(p.early || 0, snap.timing.early || 0);
+        p.perfect = Math.max(p.perfect || 0, snap.timing.perfect || 0);
+        p.late = Math.max(p.late || 0, snap.timing.late || 0);
+      }
     }
     this._scheduleSave();
   }
@@ -467,7 +473,7 @@ class TelemetryStore {
     }
     if (d.discs?.pong?.frames) {
       const p = d.discs.pong;
-      lines.push(`PONG: fr=${p.frames} 2P=${p.twoP} pts=${p.p1Pts}-${p.p2Pts} bestRally=${p.maxRally} smash=${p.smashes} slice=${p.slices} drive=${p.drives}`);
+      lines.push(`PONG: fr=${p.frames} 2P=${p.twoP} mode=${p.assist || "assist"} pts=${p.p1Pts}-${p.p2Pts} bestRally=${p.maxRally} smash=${p.smashes} slice=${p.slices} drive=${p.drives} E/P/L=${p.early || 0}/${p.perfect || 0}/${p.late || 0}`);
     }
     const bx = d.boxing;
     if (bx && Object.keys(bx.shapes || {}).length) {
