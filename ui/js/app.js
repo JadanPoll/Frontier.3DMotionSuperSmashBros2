@@ -610,7 +610,7 @@ function renderStage(now) {
     const isTiltFrozen = (inp) => {
       if (!inp?.srcHand) return false;
       const w = inp.srcHand[0], m = inp.srcHand[9];
-      return Math.hypot((m.x - w.x), (m.y - w.y)) < 0.06;
+      return Math.hypot((m.x - w.x), (m.y - w.y)) < 0.032;
     };
     const p1Inp = {
       dt: 1 / 60,
@@ -1230,6 +1230,13 @@ window.addEventListener("keydown", (e) => {
   locoKeys.add(k);
 });
 window.addEventListener("keyup", (e) => locoKeys.delete(e.key.toLowerCase()));
+canvas.addEventListener("pointerdown", (e) => {
+  if (appMode !== "pong") return;
+  const r = canvas.getBoundingClientRect();
+  const lx = ((e.clientX - r.left) / r.width) * canvas.width;
+  const ly = ((e.clientY - r.top) / r.height) * canvas.height;
+  if (ly <= 72 && Math.abs(lx - canvas.width * 0.5) <= 270) pong3d.cycleAssist();
+});
 
 $("statChip").textContent = `${telemetry.totalFires()} fires`;
 updateLatBar("READY", 46);

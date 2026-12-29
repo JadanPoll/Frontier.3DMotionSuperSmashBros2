@@ -20,9 +20,9 @@ const PADDLE_RX = 0.34;
 const PADDLE_RY = 0.30;
 
 export const ASSIST_MODES = {
-  assist:   { label: "ASSIST",   magnet: 0.78, rxMult: 1.48, ryMult: 1.42, zBuf: 0.32, color: "#4ade80" },
-  balanced: { label: "BALANCED", magnet: 0.42, rxMult: 1.18, ryMult: 1.15, zBuf: 0.18, color: "#facc15" },
-  pro:      { label: "PRO",      magnet: 0.00, rxMult: 1.00, ryMult: 1.00, zBuf: 0.07, color: "#fb7185" },
+  assist:   { label: "ASSIST",   magnet: 0.48, rxMult: 1.25, ryMult: 1.22, zBuf: 0.24, color: "#4ade80" },
+  balanced: { label: "BALANCED", magnet: 0.18, rxMult: 1.08, ryMult: 1.06, zBuf: 0.14, color: "#facc15" },
+  pro:      { label: "PRO",      magnet: 0.00, rxMult: 0.96, ryMult: 0.96, zBuf: 0.05, color: "#fb7185" },
 };
 const ASSIST_ORDER = ["assist", "balanced", "pro"];
 
@@ -50,7 +50,7 @@ function makePaddle(id, zPos, color, shirtCol, hairCol) {
 
 export class PongGame {
   constructor() {
-    this.assistLevel = "assist";
+    this.assistLevel = "balanced";
     this.reset();
   }
 
@@ -182,7 +182,7 @@ export class PongGame {
       targetY = targetY * (1 - cfg.magnet) + ballY * cfg.magnet;
     }
 
-    const alpha = Math.min(1, clampDt * 18);
+    const alpha = Math.min(1, clampDt * 28);
     p.x += (targetX - p.x) * alpha;
     p.y += (targetY - p.y) * alpha;
 
@@ -196,7 +196,7 @@ export class PongGame {
 
     if (!inp.tiltFrozen) {
       const rawTilt = Number.isFinite(inp.tiltDeg) ? inp.tiltDeg : 0;
-      p.tiltDeg += (Math.max(-60, Math.min(60, rawTilt)) - p.tiltDeg) * Math.min(1, clampDt * 14);
+      p.tiltDeg += (Math.max(-68, Math.min(68, rawTilt)) - p.tiltDeg) * Math.min(1, clampDt * 34);
     }
 
     if (p.swingFlash > 0) p.swingFlash = Math.max(0, p.swingFlash - clampDt);
@@ -216,14 +216,14 @@ export class PongGame {
     p.prevX = p.x;
     p.prevY = p.y;
     const incoming = this.ball.vz > 0;
-    const targetX = incoming ? Math.max(-HALF_W + 0.12, Math.min(HALF_W - 0.12, this.ball.x)) : 0;
+    const targetX = incoming ? Math.max(-HALF_W + 0.10, Math.min(HALF_W - 0.10, this.ball.x)) : 0;
     const targetY = incoming ? Math.max(0.18, Math.min(0.76, this.ball.y + 0.04)) : 0.38;
-    const follow = incoming ? 6.0 : 3.2;
+    const follow = incoming ? 7.6 : 4.2;
     p.x += (targetX - p.x) * Math.min(1, dt * follow);
     p.y += (targetY - p.y) * Math.min(1, dt * follow);
     p.vx = (p.x - p.prevX) / Math.max(0.004, dt);
     p.vy = (p.y - p.prevY) / Math.max(0.004, dt);
-    p.tiltDeg = p.vx * -10;
+    p.tiltDeg = p.vx * -14;
     p.hasHand = false;
     p.sign = "AI";
     if (p.swingFlash > 0) p.swingFlash = Math.max(0, p.swingFlash - dt);
@@ -259,14 +259,16 @@ export class PongGame {
     const isSmash = !isAI && (inp.smash || Math.abs(p.vy) > 2.2 || (Math.hypot(p.vx, p.vy) > 3.1 && b.y > 0.32));
     const isSlice = !isAI && !isSmash && !!inp.slice;
 
-    let speedZ = isSmash ? 7.35 : isSlice ? 4.15 : 5.35;
-    if (isPerfect && !isSlice) speedZ += 0.45;
-    if (this.rally > 6 && !isSlice) speedZ += Math.min(1.6, (this.rally - 6) * 0.12);
+    let speedZ = isSmash ? 7.85 : isSlice ? 4.25 : (isAI && this.rally >= 4 ? 6.15 : 5.65);
+    if (isPerfect && !isSlice) speedZ += 0.55;
+    if (this.rally > 4 && !isSlice) speedZ += Math.min(2.1, (this.rally - 4) * 0.16);
 
+    // Smart AI aims toward the open corner opposite P1's paddle!
+    const aiAimX = -Math.sign(this.p1.x || (Math.random() - 0.5)) * (0.75 + Math.random() * 0.85);
     const angleDir = isAI
-      ? (Math.random() - 0.5) * 1.1
-      : Math.sin(tiltRad) * 2.55 * dirToOpponent + hitOffX * 0.85;
-    b.vx = Math.max(-3.6, Math.min(3.6, angleDir + p.vx * 0.32));
+      ? (aiAimX - b.x * 0.55)
+      : Math.sin(tiltRad) * 3.85 * dirToOpponent + hitOffX * 0.90;
+    b.vx = Math.max(-4.4, Math.min(4.4, angleDir + p.vx * 0.36));
     b.vz = dirToOpponent * speedZ;
 
     let sparkCol = p.color;
