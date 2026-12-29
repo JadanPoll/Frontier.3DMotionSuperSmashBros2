@@ -35,7 +35,7 @@ const pushWin = (st, v) => {
 };
 
 function curVersion() {
-  return (typeof window !== "undefined" && window.SMASH_VERSION) || "6.0.1";
+  return (typeof window !== "undefined" && window.SMASH_VERSION) || "6.1.0";
 }
 
 function emptyBoxing() {
@@ -79,6 +79,7 @@ function emptyStore(prevSummary = null) {
     discs: {
       race: { frames: 0, twoP: 0, maxMph: 0, lap: 1, bestLap: null, overtakes: 0, boostFrames: 0, signs: {} },
       explore: { frames: 0, twoP: 0, maxSpd: 0, pals: 0, sprintFrames: 0, signs: {} },
+      pong: { frames: 0, twoP: 0, p1Pts: 0, p2Pts: 0, maxRally: 0, smashes: 0, slices: 0, drives: 0 },
     },
     events: [],
     logs: [],
@@ -383,6 +384,19 @@ class TelemetryStore {
       if ((snap.pals || 0) > e.pals) e.pals = snap.pals;
       if (snap.sprint) e.sprintFrames++;
       if (sign) e.signs[sign] = (e.signs[sign] || 0) + 1;
+    } else if (disc === "pong") {
+      if (!this.data.discs.pong) {
+        this.data.discs.pong = { frames: 0, twoP: 0, p1Pts: 0, p2Pts: 0, maxRally: 0, smashes: 0, slices: 0, drives: 0 };
+      }
+      const p = this.data.discs.pong;
+      p.frames++;
+      if (snap.twoP) p.twoP++;
+      if ((snap.p1Pts || 0) > p.p1Pts) p.p1Pts = snap.p1Pts;
+      if ((snap.p2Pts || 0) > p.p2Pts) p.p2Pts = snap.p2Pts;
+      if ((snap.maxRally || 0) > p.maxRally) p.maxRally = snap.maxRally;
+      if ((snap.smashes || 0) > p.smashes) p.smashes = snap.smashes;
+      if ((snap.slices || 0) > p.slices) p.slices = snap.slices;
+      if ((snap.drives || 0) > p.drives) p.drives = snap.drives;
     }
     this._scheduleSave();
   }
@@ -450,6 +464,10 @@ class TelemetryStore {
       const e = d.discs.explore;
       const topS = Object.entries(e.signs || {}).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => `${k}=${v}`).join(" ") || "-";
       lines.push(`EXPLORE: fr=${e.frames} 2P=${e.twoP} pals=${e.pals} max=${e.maxSpd} spr=${e.sprintFrames} signs=[${topS}]`);
+    }
+    if (d.discs?.pong?.frames) {
+      const p = d.discs.pong;
+      lines.push(`PONG: fr=${p.frames} 2P=${p.twoP} pts=${p.p1Pts}-${p.p2Pts} bestRally=${p.maxRally} smash=${p.smashes} slice=${p.slices} drive=${p.drives}`);
     }
     const bx = d.boxing;
     if (bx && Object.keys(bx.shapes || {}).length) {

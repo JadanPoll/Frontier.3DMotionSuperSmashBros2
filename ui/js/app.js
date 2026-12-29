@@ -20,6 +20,7 @@ import {
 import { DOJO_GESTURES, DojoTracker, renderHandDiagramSvg, computeDojoMetrics } from "./dojo.js";
 import { Locomotion3D } from "./games/explore/disc.js";
 import { Race3D } from "./games/race/disc.js";
+import { Pong3D } from "./games/pong/disc.js";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("arena");
@@ -35,6 +36,7 @@ const replay = new VirtualHandPlayer();
 const dojo = new DojoTracker();
 const loco3d = new Locomotion3D();
 const race3d = new Race3D();
+const pong3d = new Pong3D();
 const locoKeys = new Set();
 const shockwaves = [];
 let impactFlash = 0;
@@ -411,7 +413,7 @@ function processInput(now, dtMs) {
     const yGain = Number($("yGainSlider")?.value || 135) / 100;
     const yOffset = Number($("yOffSlider")?.value || 8) / 100;
     let res2 = null;
-    const runFightEval = appMode !== "dojo" && appMode !== "loco3d" && appMode !== "race";
+    const runFightEval = appMode !== "dojo" && appMode !== "loco3d" && appMode !== "race" && appMode !== "pong";
     if (runFightEval) {
       if (p1) {
         res = evaluator.evaluateHands([p1], {
@@ -593,6 +595,54 @@ function renderStage(now) {
       sign: p1Inp.sign,
     });
     drawGamePip(p1Inp, twoP ? p2Inp : null, p1Inp.okActive ? "#22c55e" : "#38bdf8");
+    ctx.restore();
+    return;
+  }
+
+  if (appMode === "pong") {
+    const forceTwoP = !!$("twoPlayerToggle")?.checked;
+    const p1Src = liveP1Hand || (!liveP2Hand ? liveHandsLm[0] : null) || null;
+    const p2Src = liveP2Hand || null;
+    const twoP = forceTwoP || !!p2Src;
+    const p1Base = readGameHand(p1Src, { sign: "KEYS" });
+    const p2Base = readGameHand(p2Src, { sign: p2Src ? "P2 HAND" : "WAIT P2" });
+    const keyTilt = (locoKeys.has("e") ? 28 : 0) - (locoKeys.has("q") ? 28 : 0);
+    const p1Inp = {
+      dt: 1 / 60,
+      hasHand: p1Base.hasHand,
+      hx: p1Base.srcHand ? (1 - p1Base.srcHand[9].x) : undefined, // mirrored selfie X
+      hy: p1Base.srcHand ? p1Base.srcHand[9].y : undefined,
+      moveX: (locoKeys.has("d") || locoKeys.has("arrowright") ? 1 : 0) - (locoKeys.has("a") || locoKeys.has("arrowleft") ? 1 : 0),
+      moveY: (locoKeys.has("w") || locoKeys.has("arrowup") ? 1 : 0) - (locoKeys.has("s") || locoKeys.has("arrowdown") ? 1 : 0),
+      tiltDeg: p1Base.hasHand ? p1Base.tiltDeg : keyTilt,
+      smash: p1Base.brake || locoKeys.has(" "),
+      slice: p1Base.crouch || locoKeys.has("shift"),
+      serve: p1Base.jump || locoKeys.has(" "),
+      sign: p1Base.sign,
+    };
+    const p2Inp = {
+      dt: 1 / 60,
+      hasHand: p2Base.hasHand,
+      hx: p2Base.srcHand ? (1 - p2Base.srcHand[9].x) : undefined,
+      hy: p2Base.srcHand ? p2Base.srcHand[9].y : undefined,
+      tiltDeg: p2Base.tiltDeg,
+      smash: p2Base.brake,
+      slice: p2Base.crouch,
+      serve: p2Base.jump,
+      sign: p2Base.sign,
+    };
+    pong3d.stepTwo(p1Inp, p2Inp, twoP);
+    pong3d.render(ctx, canvas.width, canvas.height, twoP);
+    telemetry.recordDiscFrame("pong", {
+      twoP,
+      p1Pts: pong3d.p1.score,
+      p2Pts: pong3d.p2.score,
+      maxRally: pong3d.maxRally,
+      smashes: pong3d.smashes,
+      slices: pong3d.slices,
+      drives: pong3d.drives,
+    });
+    drawGamePip(p1Base, twoP ? p2Base : null, "#f472b6");
     ctx.restore();
     return;
   }
@@ -1162,7 +1212,7 @@ if ($("dojoCopyBtn")) $("dojoCopyBtn").onclick = async () => {
   catch { $("diagText").value = text; $("diagModal").classList.remove("hidden"); }
 };
 window.addEventListener("keydown", (e) => {
-  if ((appMode !== "loco3d" && appMode !== "race") || e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+  if ((appMode !== "loco3d" && appMode !== "race" && appMode !== "pong") || e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
   locoKeys.add(e.key.toLowerCase());
 });
 window.addEventListener("keyup", (e) => locoKeys.delete(e.key.toLowerCase()));

@@ -3,12 +3,14 @@ import { SMASH_MANIFEST } from "./smash/manifest.js";
 import { ZONES_MANIFEST } from "./zones/manifest.js";
 import { EXPLORE_MANIFEST } from "./explore/manifest.js";
 import { RACE_MANIFEST } from "./race/manifest.js";
+import { PONG_MANIFEST } from "./pong/manifest.js";
 
 export const GAME_DISCS = [
   SMASH_MANIFEST,
   ZONES_MANIFEST,
   EXPLORE_MANIFEST,
   RACE_MANIFEST,
+  PONG_MANIFEST,
   {
     id: "zones_party",
     folder: "ui/js/games/zones",
